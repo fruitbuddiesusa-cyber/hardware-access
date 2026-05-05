@@ -16,26 +16,30 @@ export function DeviceGrid({ onDeviceClick, onDeviceAction }: DeviceGridProps) {
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="rounded-xl border border-slate-700/50 bg-slate-900/80 p-4">
+          <div key={i} className="rounded-xl border border-slate-700/40 bg-[#0f172a]/80 p-4">
             <div className="flex items-start gap-3 mb-3">
-              <Skeleton className="w-10 h-10 rounded-lg bg-slate-700/50" />
+              <Skeleton className="w-11 h-11 rounded-lg bg-slate-700/30" />
               <div className="flex-1">
-                <Skeleton className="h-4 w-24 bg-slate-700/50 mb-1" />
-                <Skeleton className="h-3 w-16 bg-slate-700/50" />
+                <Skeleton className="h-4 w-24 bg-slate-700/30 mb-1" />
+                <Skeleton className="h-3 w-16 bg-slate-700/30" />
               </div>
+              <Skeleton className="w-8 h-4 rounded bg-slate-700/30" />
             </div>
-            <Skeleton className="h-3 w-20 bg-slate-700/50 mb-2" />
+            <div className="flex gap-2 mb-3">
+              <Skeleton className="h-5 w-12 bg-slate-700/30 rounded" />
+              <Skeleton className="h-5 w-14 bg-slate-700/30 rounded" />
+            </div>
             <div className="grid grid-cols-2 gap-1.5 mb-3">
-              <Skeleton className="h-6 bg-slate-700/50 rounded" />
-              <Skeleton className="h-6 bg-slate-700/50 rounded" />
-              <Skeleton className="h-6 bg-slate-700/50 rounded" />
-              <Skeleton className="h-6 bg-slate-700/50 rounded" />
+              <Skeleton className="h-7 bg-slate-700/30 rounded-md" />
+              <Skeleton className="h-7 bg-slate-700/30 rounded-md" />
+              <Skeleton className="h-7 bg-slate-700/30 rounded-md" />
+              <Skeleton className="h-7 bg-slate-700/30 rounded-md" />
             </div>
             <div className="flex gap-1.5">
-              <Skeleton className="h-7 w-16 bg-slate-700/50 rounded" />
-              <Skeleton className="h-7 w-16 bg-slate-700/50 rounded" />
+              <Skeleton className="h-7 w-14 bg-slate-700/30 rounded" />
+              <Skeleton className="h-7 w-12 bg-slate-700/30 rounded" />
             </div>
           </div>
         ))}
@@ -45,8 +49,8 @@ export function DeviceGrid({ onDeviceClick, onDeviceAction }: DeviceGridProps) {
 
   if (devices.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 px-4">
-        <div className="flex items-center justify-center w-20 h-20 rounded-2xl bg-slate-800/50 border border-slate-700/50 mb-4">
+      <div className="flex flex-col items-center justify-center py-20 px-4">
+        <div className="flex items-center justify-center w-20 h-20 rounded-2xl bg-slate-800/30 border border-slate-700/40 mb-4">
           <Cpu className="w-10 h-10 text-slate-600" />
         </div>
         <h3 className="text-lg font-semibold text-slate-400 mb-1">No Devices Connected</h3>
@@ -55,14 +59,14 @@ export function DeviceGrid({ onDeviceClick, onDeviceAction }: DeviceGridProps) {
         </p>
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <Radar className="w-4 h-4" />
-          <span>Click &quot;Scan Devices&quot; to get started</span>
+          <span>Click &quot;Discover&quot; to scan for devices</span>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
       {devices.map((device) => (
         <DeviceCard
           key={device.id}

@@ -2,83 +2,57 @@
 
 import { motion } from 'framer-motion'
 import {
-  Camera,
+  Bot,
+  Plane,
   Printer,
-  Joystick,
-  Monitor,
-  Cpu,
+  Camera,
+  Smartphone,
+  Home,
+  Grab,
+  Cog,
+  Zap,
+  Truck,
+  Thermometer,
   Usb,
   Wifi,
   Bluetooth,
-  Battery,
-  Thermometer,
-  MapPin,
-  ThermometerSun,
-  FileText,
-  Grab,
-  CircuitBoard,
+  EthernetPort,
+  ShieldAlert,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import type { Device, DeviceType, ConnectionType } from '@/store/hardware-store'
+import type { Device } from '@/store/hardware-store'
+import { DEVICE_CONFIG, STATUS_CONFIG } from '@/store/hardware-store'
+import { getDeviceMetrics } from '@/lib/api-mapper'
 
-const deviceIconMap: Record<DeviceType, React.ReactNode> = {
-  camera: <Camera className="w-6 h-6" />,
-  printer3d: <Printer className="w-6 h-6" />,
-  drone: <Joystick className="w-6 h-6" />,
-  webcam: <Monitor className="w-6 h-6" />,
-  generic: <Cpu className="w-6 h-6" />,
+// ─── Icon Map ─────────────────────────────────────────────────────
+const ICON_COMPONENTS: Record<string, React.ComponentType<{ className?: string }>> = {
+  Bot,
+  Plane,
+  Printer,
+  Camera,
+  Smartphone,
+  Home,
+  Grab,
+  Cog,
+  Zap,
+  Truck,
+  Thermometer,
 }
 
-// Additional icons for API-specific types
-const apiTypeIconMap: Record<string, React.ReactNode> = {
-  microcontroller: <CircuitBoard className="w-6 h-6" />,
-  sensor: <ThermometerSun className="w-6 h-6" />,
-  robot_arm: <Grab className="w-6 h-6" />,
-  printer: <FileText className="w-6 h-6" />,
+function getDeviceIcon(type: string) {
+  const config = DEVICE_CONFIG[type]
+  const iconName = config?.icon || 'Zap'
+  const IconComp = ICON_COMPONENTS[iconName] || Zap
+  return <IconComp className="w-6 h-6" />
 }
 
-const connectionIconMap: Record<ConnectionType, React.ReactNode> = {
+const CONNECTION_ICON_MAP: Record<string, React.ReactNode> = {
   USB: <Usb className="w-3 h-3" />,
   WiFi: <Wifi className="w-3 h-3" />,
   BT: <Bluetooth className="w-3 h-3" />,
-}
-
-const statusColors: Record<string, string> = {
-  connected: 'bg-emerald-400',
-  busy: 'bg-amber-400',
-  disconnected: 'bg-red-400',
-  error: 'bg-red-500',
-}
-
-const statusGlow: Record<string, string> = {
-  connected: 'shadow-[0_0_15px_rgba(16,185,129,0.3)]',
-  busy: 'shadow-[0_0_15px_rgba(245,158,11,0.3)]',
-  disconnected: '',
-  error: 'shadow-[0_0_15px_rgba(239,68,68,0.3)]',
-}
-
-const statusLabel: Record<string, string> = {
-  connected: 'Online',
-  busy: 'Busy',
-  disconnected: 'Offline',
-  error: 'Error',
-}
-
-function getMetricIcon(label: string) {
-  const lower = label.toLowerCase()
-  if (lower.includes('batt') || lower.includes('power')) return <Battery className="w-3.5 h-3.5" />
-  if (lower.includes('temp') || lower.includes('hotend') || lower.includes('bed')) return <Thermometer className="w-3.5 h-3.5" />
-  if (lower.includes('gps') || lower.includes('lat') || lower.includes('lng')) return <MapPin className="w-3.5 h-3.5" />
-  return null
-}
-
-function getDeviceIcon(device: Device): React.ReactNode {
-  if (device._apiType && apiTypeIconMap[device._apiType]) {
-    return apiTypeIconMap[device._apiType]
-  }
-  return deviceIconMap[device.type]
+  Ethernet: <EthernetPort className="w-3 h-3" />,
 }
 
 interface DeviceCardProps {
@@ -88,18 +62,21 @@ interface DeviceCardProps {
 }
 
 export function DeviceCard({ device, onClick, onAction }: DeviceCardProps) {
+  const config = DEVICE_CONFIG[device.type] || { icon: 'Zap', color: '#64748b', label: device.type }
+  const statusConfig = STATUS_CONFIG[device.status] || STATUS_CONFIG.disconnected
   const isConnected = device.status === 'connected' || device.status === 'busy'
-  const deviceColor = device.color || '#10B981'
+  const deviceColor = config.color
+  const metrics = getDeviceMetrics(device)
 
   return (
     <motion.div
-      whileHover={{ scale: 1.02, y: -2 }}
-      whileTap={{ scale: 0.98 }}
+      whileHover={{ scale: 1.015, y: -2 }}
+      whileTap={{ scale: 0.985 }}
       transition={{ type: 'spring', stiffness: 400, damping: 25 }}
     >
       <Card
         onClick={onClick}
-        className={`relative overflow-hidden bg-slate-900/80 border border-slate-700/50 backdrop-blur cursor-pointer transition-all duration-300 hover:border-emerald-500/30 ${isConnected ? statusGlow[device.status] : ''}`}
+        className={`relative overflow-hidden bg-[#0f172a]/80 border border-slate-700/40 backdrop-blur cursor-pointer transition-all duration-300 hover:border-emerald-500/30 group ${isConnected ? statusConfig.glowClass : ''}`}
       >
         {/* Animated glow bar at top for connected devices */}
         {isConnected && (
@@ -114,24 +91,35 @@ export function DeviceCard({ device, onClick, onAction }: DeviceCardProps) {
           <div className="flex items-start justify-between mb-3">
             <div className="flex items-center gap-3">
               <div
-                className="flex items-center justify-center w-10 h-10 rounded-lg"
+                className="flex items-center justify-center w-11 h-11 rounded-lg"
                 style={{
-                  backgroundColor: isConnected ? `${deviceColor}33` : 'rgba(51,65,85,0.5)',
-                  color: isConnected ? deviceColor : '#64748b',
+                  backgroundColor: isConnected ? `${deviceColor}22` : 'rgba(51,65,85,0.3)',
+                  color: isConnected ? deviceColor : '#475569',
                 }}
               >
-                {getDeviceIcon(device)}
+                {getDeviceIcon(device.type)}
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-white leading-tight">
                   {device.name}
                 </h3>
-                <p className="text-xs text-slate-500">{device.brand}</p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] border-current/30 px-1.5 py-0 h-4"
+                    style={{ color: deviceColor, borderColor: `${deviceColor}40`, backgroundColor: `${deviceColor}15` }}
+                  >
+                    {config.label}
+                  </Badge>
+                  {device.safetyCritical && (
+                    <ShieldAlert className="w-3 h-3 text-amber-400" />
+                  )}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <div className={`w-2 h-2 rounded-full ${statusColors[device.status]} ${isConnected ? 'animate-pulse' : ''}`} />
-              <span className="text-xs text-slate-400">{statusLabel[device.status]}</span>
+              <div className={`w-2 h-2 rounded-full ${statusConfig.dotClass} ${isConnected ? 'animate-pulse' : ''}`} />
+              <span className="text-[10px] text-slate-400">{statusConfig.label}</span>
             </div>
           </div>
 
@@ -139,35 +127,30 @@ export function DeviceCard({ device, onClick, onAction }: DeviceCardProps) {
           <div className="flex items-center gap-2 mb-3">
             <Badge
               variant="outline"
-              className="border-slate-600/50 bg-slate-800/50 text-slate-400 text-[10px] gap-1 px-1.5 py-0"
+              className="border-slate-700/50 bg-slate-800/40 text-slate-400 text-[10px] gap-1 px-1.5 py-0 h-5"
             >
-              {connectionIconMap[device.connectionType]}
-              {device.connectionType}
+              {CONNECTION_ICON_MAP[device.connection] || <Wifi className="w-3 h-3" />}
+              {device.connection}
             </Badge>
-            {device._apiType && (
-              <Badge
-                variant="outline"
-                className="border-slate-600/50 bg-slate-800/50 text-slate-400 text-[10px] px-1.5 py-0"
-              >
-                {device._apiType.replace('_', ' ')}
-              </Badge>
-            )}
-            <span className="text-[10px] text-slate-600">
+            <Badge
+              variant="outline"
+              className="border-slate-700/50 bg-slate-800/40 text-slate-400 text-[10px] px-1.5 py-0 h-5"
+            >
+              {device.protocol}
+            </Badge>
+            <span className="text-[10px] text-slate-600 ml-auto">
               {new Date(device.lastSeen).toLocaleTimeString()}
             </span>
           </div>
 
           {/* Key Metrics */}
-          {device.metrics.length > 0 && (
+          {metrics.length > 0 && (
             <div className="grid grid-cols-2 gap-1.5 mb-3">
-              {device.metrics.slice(0, 4).map((metric, i) => (
+              {metrics.map((metric, i) => (
                 <div
                   key={i}
-                  className="flex items-center gap-1.5 bg-slate-800/50 rounded px-2 py-1"
+                  className="flex items-center gap-1.5 bg-slate-800/40 rounded-md px-2 py-1.5"
                 >
-                  {getMetricIcon(metric.label) && (
-                    <span className="text-slate-500">{getMetricIcon(metric.label)}</span>
-                  )}
                   <span className="text-[10px] text-slate-500 truncate">
                     {metric.label}:
                   </span>
@@ -179,141 +162,38 @@ export function DeviceCard({ device, onClick, onAction }: DeviceCardProps) {
             </div>
           )}
 
-          {/* Quick Action Buttons */}
-          <div className="flex items-center gap-1.5">
-            {device.type === 'camera' && (
+          {/* Quick Action Buttons (visible on hover or always for connected) */}
+          <div className="flex items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
+            {isConnected && (
               <>
+                {device.safetyCritical && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-[10px] gap-1 text-red-400 hover:text-red-300 hover:bg-red-500/10 px-2"
+                    onClick={(e) => { e.stopPropagation(); onAction('emergency_stop') }}
+                  >
+                    <ShieldAlert className="w-3 h-3" /> E-Stop
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                  onClick={(e) => { e.stopPropagation(); onAction('capture_photo') }}
-                  disabled={!isConnected}
+                  className="h-7 text-[10px] gap-1 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 px-2"
+                  onClick={(e) => { e.stopPropagation(); onAction('status') }}
                 >
-                  <Camera className="w-3 h-3" /> Capture
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs gap-1 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 px-2"
-                  onClick={(e) => { e.stopPropagation(); onAction('capture_video') }}
-                  disabled={!isConnected}
-                >
-                  🎬 Video
+                  Status
                 </Button>
               </>
             )}
-            {device.type === 'printer3d' && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                  onClick={(e) => { e.stopPropagation(); onAction('start_print') }}
-                  disabled={!isConnected}
-                >
-                  <Printer className="w-3 h-3" /> Print
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs gap-1 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 px-2"
-                  onClick={(e) => { e.stopPropagation(); onAction('pause') }}
-                  disabled={!isConnected}
-                >
-                  ⏸ Pause
-                </Button>
-              </>
-            )}
-            {device.type === 'drone' && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                  onClick={(e) => { e.stopPropagation(); onAction('takeoff') }}
-                  disabled={!isConnected}
-                >
-                  🚁 Fly
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs gap-1 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 px-2"
-                  onClick={(e) => { e.stopPropagation(); onAction('capture') }}
-                  disabled={!isConnected}
-                >
-                  <Camera className="w-3 h-3" /> Capture
-                </Button>
-              </>
-            )}
-            {device.type === 'webcam' && (
+            {!isConnected && device.status === 'disconnected' && (
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                onClick={(e) => { e.stopPropagation(); onAction('capture_photo') }}
-                disabled={!isConnected}
+                className="h-7 text-[10px] gap-1 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 px-2"
+                onClick={(e) => { e.stopPropagation(); onAction('connect') }}
               >
-                <Camera className="w-3 h-3" /> Snapshot
-              </Button>
-            )}
-            {device.type === 'generic' && device._apiType === 'sensor' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                onClick={(e) => { e.stopPropagation(); onAction('read') }}
-                disabled={!isConnected}
-              >
-                <Thermometer className="w-3 h-3" /> Read
-              </Button>
-            )}
-            {device.type === 'generic' && device._apiType === 'microcontroller' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                onClick={(e) => { e.stopPropagation(); onAction('status') }}
-                disabled={!isConnected}
-              >
-                <CircuitBoard className="w-3 h-3" /> Status
-              </Button>
-            )}
-            {device.type === 'generic' && device._apiType === 'robot_arm' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                onClick={(e) => { e.stopPropagation(); onAction('home') }}
-                disabled={!isConnected}
-              >
-                <Grab className="w-3 h-3" /> Home
-              </Button>
-            )}
-            {device.type === 'generic' && device._apiType === 'printer' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                onClick={(e) => { e.stopPropagation(); onAction('status') }}
-                disabled={!isConnected}
-              >
-                <FileText className="w-3 h-3" /> Status
-              </Button>
-            )}
-            {device.type === 'generic' && !device._apiType && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-xs gap-1 text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10 px-2"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onAction(device.powerOn ? 'off' : 'on')
-                }}
-                disabled={device.status === 'disconnected'}
-              >
-                ⚡ {device.powerOn ? 'Off' : 'On'}
+                Connect
               </Button>
             )}
           </div>

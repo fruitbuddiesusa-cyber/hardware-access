@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI Hardware Brain",
-  description: "Real-time AI-powered hardware control interface. Control cameras, 3D printers, drones and more through an intelligent chat interface.",
-  keywords: ["AI", "hardware", "IoT", "control", "dashboard", "devices"],
+  title: "AI Hardware Orchestrator",
+  description: "AI-powered hardware orchestration platform. Control humanoids, drones, 3D printers, cameras, robot arms and more through an intelligent chat interface.",
+  keywords: ["AI", "hardware", "orchestrator", "IoT", "control", "dashboard", "devices", "robotics"],
 };
 
 export default function RootLayout({

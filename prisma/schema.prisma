@@ -8,70 +8,113 @@ datasource db {
 }
 
 model Device {
-  id            String   @id @default(cuid())
-  name          String
-  type          String   // camera, printer_3d, drone, printer, webcam, microcontroller, sensor, robot_arm, smart_light, generic
-  brand         String   @default("Unknown")
-  connection    String   // usb, bluetooth, wifi, serial
-  status        String   @default("disconnected") // connected, disconnected, busy, error
-  capabilities  String   @default("[]") // JSON array of capabilities
-  port          String?  // USB port, serial port, BT address, IP
-  vendorId      String?  // USB Vendor ID
-  productId     String?  // USB Product ID
-  battery       String?  // Battery level or power status
-  metadata      String   @default("{}") // JSON - device-specific data (temperatures, GPS, etc.)
-  icon          String   @default("Cpu") // Lucide icon name
-  color         String   @default("#6366f1") // Brand color for the device card
-  lastSeen      DateTime @default(now())
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String
+  type           String   @default("generic")
+  protocol       String   @default("unknown")
+  connection     String   @default("unknown")
+  status         String   @default("disconnected")
+  capabilities   String   @default("[]")
+  config         String   @default("{}")
+  metadata       String   @default("{}")
+  safetyCritical Boolean  @default(false)
+  lastSeen       DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  commands      DeviceCommand[]
-  activities    ActivityLog[]
+  commands       DeviceCommand[]
+  activities     ActivityLog[]
+  workflowSteps  WorkflowStep[]
 }
 
-model ChatSession {
-  id        String   @id @default(cuid())
-  title     String   @default("New Chat")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model Workflow {
+  id          String   @id @default(cuid())
+  name        String
+  description String   @default("")
+  status      String   @default("pending")
+  trigger     String   @default("user_request")
+  request     String   @default("")
+  plan        String   @default("{}")
+  result      String?
+  error       String?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  messages  ChatMessage[]
+  steps       WorkflowStep[]
+  messages    ChatMessage[]
+}
+
+model WorkflowStep {
+  id          String   @id @default(cuid())
+  workflowId  String
+  deviceId    String?
+  order       Int      @default(0)
+  name        String
+  action      String
+  params      String   @default("{}")
+  status      String   @default("pending")
+  result      String?
+  error       String?
+  retryCount  Int      @default(0)
+  maxRetries  Int      @default(3)
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  workflow    Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  device      Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
 }
 
 model ChatMessage {
-  id        String      @id @default(cuid())
-  sessionId String
-  role      String      // user, assistant, system
-  content   String
-  actions   String      @default("[]") // JSON array of device actions taken
-  mediaUrls String      @default("[]") // JSON array of media URLs
-  createdAt DateTime    @default(now())
+  id          String   @id @default(cuid())
+  workflowId  String?
+  role        String   @default("user")
+  content     String
+  toolCalls   String?
+  toolResults String?
+  metadata    String?
+  createdAt   DateTime @default(now())
 
-  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workflow    Workflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull)
 }
 
 model DeviceCommand {
-  id        String   @id @default(cuid())
-  deviceId  String
-  action    String   // capture, takeoff, print, move, etc.
-  params    String   @default("{}") // JSON parameters
-  status    String   @default("pending") // pending, executing, success, failed
-  result    String?  // JSON result data
-  error     String?  // Error message if failed
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(cuid())
+  deviceId    String
+  workflowId  String?
+  stepId      String?
+  action      String
+  params      String   @default("{}")
+  status      String   @default("pending")
+  result      String?
+  error       String?
+  latency     Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  device    Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device      Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 }
 
 model ActivityLog {
-  id        String   @id @default(cuid())
-  deviceId  String?
-  type      String   // device_connected, device_disconnected, command_sent, command_completed, command_failed, chat
-  message   String
-  details   String   @default("{}") // JSON additional details
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  deviceId    String?
+  workflowId  String?
+  level       String   @default("info")
+  category    String   @default("system")
+  message     String
+  details     String?
+  createdAt   DateTime @default(now())
 
-  device    Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  device      Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+}
+
+model DevicePreset {
+  id          String   @id @default(cuid())
+  name        String
+  deviceType  String
+  settings    String   @default("{}")
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
 }

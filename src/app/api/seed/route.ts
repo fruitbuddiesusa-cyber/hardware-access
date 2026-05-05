@@ -1,282 +1,117 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
-// Demo devices to seed
 const DEMO_DEVICES = [
-  {
-    name: 'Canon EOS R5',
-    type: 'camera',
-    brand: 'Canon',
-    connection: 'usb',
-    status: 'connected',
-    capabilities: JSON.stringify(['capture_photo', 'capture_video', 'live_view', 'change_settings', 'zoom', 'focus']),
-    port: '/dev/usb3',
-    vendorId: '0x04A9',
-    productId: '0x3220',
-    battery: '78%',
-    metadata: JSON.stringify({
-      sensor: '45MP Full-Frame CMOS',
-      iso: '100-51200',
-      shutterSpeed: '1/8000 - 30s',
-      video: '8K RAW / 4K 120fps',
-      storage: 'CFexpress + SD',
-      currentMode: 'photo',
-      settings: { iso: '400', shutter: '1/200', aperture: 'f/2.8', whiteBalance: 'auto' },
-    }),
-    icon: 'Camera',
-    color: '#e11d48',
-  },
-  {
-    name: 'Ender 3 Pro',
-    type: 'printer_3d',
-    brand: 'Creality',
-    connection: 'serial',
-    status: 'connected',
-    capabilities: JSON.stringify(['start_print', 'pause', 'resume', 'cancel', 'move', 'temperature', 'home', 'status']),
-    port: '/dev/ttyUSB0',
-    vendorId: '0x1A86',
-    productId: '0x7523',
-    battery: null,
-    metadata: JSON.stringify({
-      buildVolume: '220x220x250mm',
-      nozzleDiameter: '0.4mm',
-      maxTemp: '260°C',
-      bedMaxTemp: '110°C',
-      firmware: 'Marlin 2.1.2',
-      filament: 'PLA',
-      currentJob: null,
-      nozzleTemp: 28,
-      bedTemp: 25,
-    }),
-    icon: 'Printer',
-    color: '#10b981',
-  },
-  {
-    name: 'DJI Mini 4 Pro',
-    type: 'drone',
-    brand: 'DJI',
-    connection: 'wifi',
-    status: 'connected',
-    capabilities: JSON.stringify(['arm', 'takeoff', 'land', 'goto', 'capture', 'return', 'set_speed', 'telemetry']),
-    port: '192.168.1.120',
-    vendorId: null,
-    productId: null,
-    battery: '92%',
-    metadata: JSON.stringify({
-      model: 'DJI Mini 4 Pro',
-      weight: '249g',
-      maxFlightTime: '34 min',
-      maxSpeed: '16 m/s',
-      maxAltitude: '4000m',
-      camera: '4K/60fps HDR',
-      gps: { lat: 37.7749, lng: -122.4194 },
-      altitude: 0,
-      armed: false,
-      flightMode: 'GPS',
-      satellites: 14,
-    }),
-    icon: 'Navigation',
-    color: '#06b6d4',
-  },
-  {
-    name: 'Logitech C920',
-    type: 'webcam',
-    brand: 'Logitech',
-    connection: 'usb',
-    status: 'connected',
-    capabilities: JSON.stringify(['capture_photo', 'start_stream', 'stop_stream']),
-    port: '/dev/video0',
-    vendorId: '0x046D',
-    productId: '0x0825',
-    battery: null,
-    metadata: JSON.stringify({
-      resolution: '1920x1080',
-      frameRate: '30fps',
-      fov: '78°',
-      autofocus: true,
-      mic: 'built-in stereo',
-      streaming: false,
-    }),
-    icon: 'Video',
-    color: '#14b8a6',
-  },
-  {
-    name: 'Arduino Uno R4',
-    type: 'microcontroller',
-    brand: 'Arduino',
-    connection: 'usb',
-    status: 'connected',
-    capabilities: JSON.stringify(['digital_write', 'analog_write', 'analog_read', 'upload_code']),
-    port: '/dev/ttyACM1',
-    vendorId: '0x2341',
-    productId: '0x0043',
-    battery: null,
-    metadata: JSON.stringify({
-      board: 'UNO R4 WiFi',
-      processor: 'RA4M1 (Arm Cortex-M4)',
-      clockSpeed: '48MHz',
-      flashMemory: '256KB',
-      sram: '32KB',
-      digitalPins: 14,
-      analogPins: 6,
-      wifi: true,
-      currentSketch: 'sensor_read.ino',
-      pinStates: { D2: 'HIGH', D3: 'LOW', D7: 'HIGH', D13: 'LOW' },
-    }),
-    icon: 'Cpu',
-    color: '#0ea5e9',
-  },
-  {
-    name: 'uArm Swift Pro',
-    type: 'robot_arm',
-    brand: 'UFACTORY',
-    connection: 'usb',
-    status: 'connected',
-    capabilities: JSON.stringify(['move', 'grab', 'release', 'home']),
-    port: '/dev/ttyUSB2',
-    vendorId: '0x0483',
-    productId: '0x5740',
-    battery: null,
-    metadata: JSON.stringify({
-      reach: '280mm',
-      payload: '500g',
-      repeatability: '0.2mm',
-      axes: 4,
-      currentPose: { j1: 0, j2: 45, j3: -30, j4: 0 },
-      gripperType: 'suction',
-      speed: '50%',
-      homed: true,
-    }),
-    icon: 'Grab',
-    color: '#ec4899',
-  },
-  {
-    name: 'HP LaserJet Pro M404n',
-    type: 'printer',
-    brand: 'HP',
-    connection: 'wifi',
-    status: 'connected',
-    capabilities: JSON.stringify(['print', 'scan', 'status']),
-    port: '192.168.1.50',
-    vendorId: null,
-    productId: null,
-    battery: null,
-    metadata: JSON.stringify({
-      model: 'LaserJet Pro M404n',
-      type: 'Laser',
-      colorSupport: false,
-      duplex: true,
-      tray1: '250 sheets',
-      tray2: 'optional',
-      tonerLevel: '72%',
-      totalPages: 12847,
-      network: { ip: '192.168.1.50', mac: '00:1A:4B:12:34:56' },
-    }),
-    icon: 'FileText',
-    color: '#64748b',
-  },
-  {
-    name: 'DHT22 Sensor',
-    type: 'sensor',
-    brand: 'AOSONG',
-    connection: 'bluetooth',
-    status: 'connected',
-    capabilities: JSON.stringify(['read', 'calibrate', 'configure']),
-    port: 'BT:A4:CF:12:34:56',
-    vendorId: null,
-    productId: null,
-    battery: '85%',
-    metadata: JSON.stringify({
-      type: 'Temperature + Humidity',
-      tempRange: '-40°C to 80°C',
-      humidityRange: '0-100%',
-      accuracy: { temp: '±0.5°C', humidity: '±2%' },
-      resolution: { temp: '0.1°C', humidity: '0.1%' },
-      sampleRate: '0.5 Hz',
-      lastReading: {
-        temperature: '23.4°C',
-        humidity: '45.2%',
-        timestamp: new Date().toISOString(),
-      },
-      connectedTo: 'Arduino Uno R4 (Pin D2)',
-    }),
-    icon: 'Thermometer',
-    color: '#f59e0b',
-  },
+  { name: 'Unitree G1', type: 'humanoid', protocol: 'unitree_sdk2', connection: 'wifi', status: 'connected', capabilities: '["MOVEMENT","MANIPULATION","VISION","AUDIO","LOCOMOTION"]', metadata: '{"manufacturer":"Unitree","model":"G1","battery":85,"position":{"x":0,"y":0,"z":0}}', safetyCritical: true },
+  { name: 'DJI Mini 4 Pro', type: 'drone', protocol: 'mavlink', connection: 'wifi', status: 'connected', capabilities: '["MOVEMENT","VISION","SENSING","LOCOMOTION"]', metadata: '{"manufacturer":"DJI","model":"Mini 4 Pro","battery":92,"altitude":0,"gps":{"lat":37.7749,"lng":-122.4194}}', safetyCritical: true },
+  { name: 'Creality Ender 3 V3', type: 'printer_3d', protocol: 'octoprint', connection: 'wifi', status: 'busy', capabilities: '["PRINTING","MANUFACTURING"]', metadata: '{"manufacturer":"Creality","model":"Ender 3 V3","nozzleTemp":210,"bedTemp":60,"progress":47,"firmware":"Klipper"}', safetyCritical: false },
+  { name: 'Canon EOS R5', type: 'camera', protocol: 'gphoto2', connection: 'usb', status: 'connected', capabilities: '["VISION"]', metadata: '{"manufacturer":"Canon","model":"EOS R5","battery":85,"iso":"400","shutter":"1/125","aperture":"f/5.6"}', safetyCritical: false },
+  { name: 'Samsung Galaxy S24', type: 'phone', protocol: 'adb', connection: 'usb', status: 'connected', capabilities: '["COMMUNICATION","VISION","MANIPULATION"]', metadata: '{"manufacturer":"Samsung","model":"Galaxy S24","battery":78,"screenOn":true}', safetyCritical: false },
+  { name: 'Home Assistant', type: 'iot', protocol: 'homeassistant', connection: 'wifi', status: 'connected', capabilities: '["SENSING","CUSTOM"]', metadata: '{"url":"http://192.168.1.50:8123","entities":14,"version":"2024.1"}', safetyCritical: false },
+  { name: 'UR5e Robot Arm', type: 'arm', protocol: 'ros2', connection: 'ethernet', status: 'connected', capabilities: '["MANIPULATION","MOVEMENT"]', metadata: '{"manufacturer":"Universal Robots","model":"UR5e","payload":"5kg","reach":"850mm"}', safetyCritical: true },
+  { name: 'Shapeoko 5 Pro', type: 'cnc', protocol: 'grbl', connection: 'serial', status: 'connected', capabilities: '["MANUFACTURING","MOVEMENT"]', metadata: '{"manufacturer":"Carbide 3D","model":"Shapeoko 5 Pro","spindleRpm":0,"position":{"x":0,"y":0,"z":0}}', safetyCritical: true },
+  { name: 'OMTech 80W Laser', type: 'laser', protocol: 'ruida', connection: 'usb', status: 'disconnected', capabilities: '["MANUFACTURING"]', metadata: '{"manufacturer":"OMTech","model":"80W CO2","power":0,"speed":0}', safetyCritical: true },
+  { name: 'MiR250 AGV', type: 'agv', protocol: 'ros2', connection: 'wifi', status: 'connected', capabilities: '["MOVEMENT","LOCOMOTION","SENSING"]', metadata: '{"manufacturer":"MiR","model":"MiR250","battery":90,"position":{"x":5.2,"y":3.1,"theta":0}}', safetyCritical: false },
+  { name: 'DHT22 Sensor Array', type: 'sensor', protocol: 'mqtt', connection: 'bluetooth', status: 'connected', capabilities: '["SENSING"]', metadata: '{"manufacturer":"AOSONG","model":"DHT22","lastReading":{"temperature":"23.4°C","humidity":"45.2%"}}', safetyCritical: false },
 ];
 
-// POST /api/seed - Seed demo data
 export async function POST() {
   try {
-    // Check if devices already exist
-    const existingCount = await db.device.count();
-
     // Clear existing data
-    if (existingCount > 0) {
-      await db.activityLog.deleteMany();
-      await db.deviceCommand.deleteMany();
-      await db.chatMessage.deleteMany();
-      await db.chatSession.deleteMany();
-      await db.device.deleteMany();
-    }
+    await db.deviceCommand.deleteMany({});
+    await db.workflowStep.deleteMany({});
+    await db.chatMessage.deleteMany({});
+    await db.activityLog.deleteMany({});
+    await db.workflow.deleteMany({});
+    await db.device.deleteMany({});
 
     // Create demo devices
-    const createdDevices = await Promise.all(
-      DEMO_DEVICES.map((deviceData) =>
-        db.device.create({ data: deviceData })
-      )
-    );
+    const createdDevices = [];
+    for (const deviceData of DEMO_DEVICES) {
+      const device = await db.device.create({ data: deviceData as never });
+      createdDevices.push(device);
+    }
 
-    // Create initial activity logs for each device
-    const activityLogs = createdDevices.map((device) =>
-      db.activityLog.create({
-        data: {
-          deviceId: device.id,
-          type: 'device_connected',
-          message: `${device.name} (${device.brand}) connected via ${device.connection}`,
-          details: JSON.stringify({
-            type: device.type,
-            connection: device.connection,
-            capabilities: JSON.parse(device.capabilities),
-          }),
-        },
-      })
-    );
-
-    await Promise.all(activityLogs);
-
-    // Create a welcome chat session
-    const session = await db.chatSession.create({
+    // Create sample workflow
+    const workflow = await db.workflow.create({
       data: {
-        title: 'Welcome to AI Hardware Brain',
-        messages: {
-          create: [
-            {
-              role: 'system',
-              content: 'AI Hardware Brain initialized. All devices connected and ready.',
-            },
-            {
-              role: 'assistant',
-              content: `🧠 **AI Hardware Brain is ready!**\n\nI've detected **${createdDevices.length} devices** connected to your system:\n\n${createdDevices.map((d) => `- 📷 ${d.name} (${d.type}) — ${d.connection}`).join('\n')}\n\nYou can ask me to control any of these devices. For example:\n- "Take a photo with the Canon"\n- "Check the 3D printer status"\n- "Fly the drone to 15 meters"\n- "Read the sensor data"\n- "Move the robot arm"\n\nWhat would you like to do?`,
-            },
+        name: '3D Print This Room',
+        description: 'Scan room with drone, generate 3D model, and print it',
+        status: 'completed',
+        trigger: 'user_request',
+        request: 'Scan room with drone, then 3D print it',
+        plan: JSON.stringify({
+          type: 'workflow',
+          steps: [
+            { device: 'drone', action: 'takeoff', params: { altitude: 3 }, name: 'Drone takeoff' },
+            { device: 'drone', action: 'fly_pattern', params: { pattern: 'circular' }, name: 'Scan room' },
+            { device: 'drone', action: 'capture_photo', params: {}, name: 'Capture photos' },
+            { device: 'drone', action: 'land', params: {}, name: 'Land drone' },
+            { device: 'camera', action: 'reconstruct_3d', params: { quality: 'high' }, name: 'Generate 3D model' },
+            { device: 'printer_3d', action: 'start_print', params: {}, name: 'Start 3D print' },
           ],
-        },
+        }),
+        result: JSON.stringify({ success: true, printJobId: 'demo-print-001' }),
+        startedAt: new Date(Date.now() - 3600000),
+        completedAt: new Date(),
       },
     });
+
+    // Create workflow steps
+    const stepNames = ['Drone takeoff', 'Scan room', 'Capture photos', 'Land drone', 'Generate 3D model', 'Start 3D print'];
+    const droneDevice = createdDevices.find((d) => d.type === 'drone');
+    const cameraDevice = createdDevices.find((d) => d.type === 'camera');
+    const printerDevice = createdDevices.find((d) => d.type === 'printer_3d');
+
+    for (let i = 0; i < stepNames.length; i++) {
+      let deviceId = null;
+      if (i < 4) deviceId = droneDevice?.id || null;
+      else if (i === 4) deviceId = cameraDevice?.id || null;
+      else deviceId = printerDevice?.id || null;
+
+      await db.workflowStep.create({
+        data: {
+          workflowId: workflow.id,
+          deviceId,
+          order: i,
+          name: stepNames[i],
+          action: ['takeoff', 'fly_pattern', 'capture_photo', 'land', 'reconstruct_3d', 'start_print'][i],
+          params: '{}',
+          status: 'completed',
+          result: '{"success":true}',
+          startedAt: new Date(Date.now() - 3600000 + i * 600000),
+          completedAt: new Date(Date.now() - 3600000 + (i + 1) * 600000),
+        },
+      });
+    }
+
+    // Create sample activities
+    const activityMessages = [
+      { level: 'info', category: 'system', message: 'System started' },
+      { level: 'info', category: 'device', message: 'Unitree G1 connected via WiFi', deviceId: createdDevices[0]?.id },
+      { level: 'info', category: 'device', message: 'DJI Mini 4 Pro connected via WiFi', deviceId: createdDevices[1]?.id },
+      { level: 'info', category: 'device', message: 'Creality Ender 3 V3 connected — printing in progress', deviceId: createdDevices[2]?.id },
+      { level: 'info', category: 'device', message: 'Canon EOS R5 connected via USB', deviceId: createdDevices[3]?.id },
+      { level: 'info', category: 'workflow', message: 'Workflow "3D Print This Room" completed', workflowId: workflow.id },
+      { level: 'info', category: 'device', message: 'capture_photo executed on Canon EOS R5', deviceId: createdDevices[3]?.id },
+      { level: 'warning', category: 'safety', message: 'Drone altitude approaching limit (95m)' },
+      { level: 'info', category: 'device', message: 'UR5e Robot Arm homed successfully', deviceId: createdDevices[6]?.id },
+      { level: 'info', category: 'system', message: 'Device scan complete: 11 devices found' },
+    ];
+
+    for (const activity of activityMessages) {
+      await db.activityLog.create({ data: activity as never });
+    }
 
     return NextResponse.json({
       success: true,
       data: {
-        devicesCreated: createdDevices.length,
-        sessionCreated: session.id,
-        message: `Seeded ${createdDevices.length} demo devices and created welcome session`,
+        message: `Seeded ${createdDevices.length} devices, 1 workflow, and ${activityMessages.length} activities`,
+        deviceCount: createdDevices.length,
       },
     });
   } catch (error) {
-    console.error('Failed to seed data:', error);
-    return NextResponse.json(
-      { success: false, error: 'Failed to seed demo data' },
-      { status: 500 }
-    );
+    console.error('Seed error:', error);
+    return NextResponse.json({ success: false, error: 'Seed failed' }, { status: 500 });
   }
 }

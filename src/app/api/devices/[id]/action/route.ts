@@ -1,121 +1,110 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { simulateDeviceAction } from '@/lib/device-simulation';
+import { createPluginInstance } from '@/hal/plugin-registry';
+import { safetyEngine } from '@/hal/safety-engine';
 
-interface RouteParams {
-  params: Promise<{ id: string }>;
-}
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const startTime = performance.now();
 
-// Simulate a realistic delay for hardware operations
-function simulateDelay(min = 100, max = 500): Promise<void> {
-  const delay = Math.floor(Math.random() * (max - min + 1)) + min;
-  return new Promise((resolve) => setTimeout(resolve, delay));
-}
-
-// POST /api/devices/[id]/action - Execute a device action
-export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params;
     const body = await request.json();
-    const { action, params: actionParams = {} } = body;
+    const action = body.action as string;
+    const actionParams = (body.params as Record<string, unknown>) || {};
 
     if (!action) {
-      return NextResponse.json(
-        { success: false, error: 'Action is required' },
-        { status: 400 }
-      );
+      return NextResponse.json({ success: false, error: 'Action is required' }, { status: 400 });
     }
 
     // Find device
     const device = await db.device.findUnique({ where: { id } });
     if (!device) {
-      return NextResponse.json(
-        { success: false, error: 'Device not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ success: false, error: 'Device not found' }, { status: 404 });
     }
 
-    if (device.status === 'disconnected') {
+    // Find matching plugin
+
+    // Safety check
+    const safetyResult = safetyEngine.checkAction(device.type, action, actionParams);
+    if (!safetyResult.allowed) {
+      await db.activityLog.create({
+        data: {
+          deviceId: device.id,
+          level: 'warning',
+          category: 'safety',
+          message: `Action "${action}" blocked: ${safetyResult.blockedReasons.join(', ')}`,
+          details: JSON.stringify({ action, params: actionParams, blockedReasons: safetyResult.blockedReasons }),
+        },
+      });
+      return NextResponse.json({
+        success: false,
+        error: `Action blocked by safety system: ${safetyResult.blockedReasons.join(', ')}`,
+        data: { safetyCheck: safetyResult },
+      }, { status: 403 });
+    }
+
+    // Create a fresh plugin instance
+    const plugin = createPluginInstance(device.type);
+    if (!plugin) {
       return NextResponse.json(
-        { success: false, error: `Device "${device.name}" is disconnected. Please connect it first.` },
+        { success: false, error: `No plugin for device type "${device.type}"` },
         { status: 400 }
       );
     }
 
-    // Create command record as "pending"
+    await plugin.initialize({ deviceId: device.id, simulation: true });
+
+    // Execute action
+    const result = await plugin.executeAction(action, actionParams);
+    const elapsed = performance.now() - startTime;
+
+    // Log command to database
     const command = await db.deviceCommand.create({
       data: {
-        deviceId: id,
+        deviceId: device.id,
         action,
         params: JSON.stringify(actionParams),
-        status: 'pending',
-      },
-    });
-
-    // Update command to "executing"
-    await db.deviceCommand.update({
-      where: { id: command.id },
-      data: { status: 'executing' },
-    });
-
-    // Update device status to "busy"
-    await db.device.update({
-      where: { id },
-      data: { status: 'busy' },
-    });
-
-    // Simulate hardware delay
-    await simulateDelay();
-
-    // Execute simulated action using shared simulation logic
-    const result = simulateDeviceAction(device.type, action, actionParams);
-
-    // Update command with result
-    await db.deviceCommand.update({
-      where: { id: command.id },
-      data: {
         status: result.success ? 'success' : 'failed',
         result: JSON.stringify(result.data),
-        error: result.success ? null : (result.message as string),
+        error: result.success ? null : result.message,
+        latency: Math.round(elapsed),
       },
-    });
-
-    // Restore device status (simulate busy -> connected after action)
-    await db.device.update({
-      where: { id },
-      data: { status: 'connected', lastSeen: new Date() },
     });
 
     // Log activity
     await db.activityLog.create({
       data: {
-        deviceId: id,
-        type: result.success ? 'command_completed' : 'command_failed',
-        message: `${device.name}: ${result.message}`,
-        details: JSON.stringify({
-          action,
-          commandId: command.id,
-          result: result.data,
-        }),
+        deviceId: device.id,
+        level: result.success ? 'info' : 'error',
+        category: 'device',
+        message: result.success
+          ? `${action} executed on ${device.name}`
+          : `${action} failed on ${device.name}: ${result.message}`,
+        details: JSON.stringify({ action, params: actionParams, result: result.data, latencyMs: elapsed }),
+      },
+    });
+
+    // Update device last seen
+    await db.device.update({
+      where: { id: device.id },
+      data: {
+        lastSeen: new Date(),
+        status: result.success ? (action === 'emergency_stop' ? 'disconnected' : device.status) : 'error',
       },
     });
 
     return NextResponse.json({
-      success: true,
-      data: {
-        commandId: command.id,
-        action,
-        deviceId: id,
-        deviceName: device.name,
-        result: result.data,
-        message: result.message,
-      },
+      success: result.success,
+      data: { result, command, latencyMs: Math.round(elapsed) },
     });
   } catch (error) {
-    console.error('Failed to execute device action:', error);
-    return NextResponse.json(
-      { success: false, error: 'Failed to execute device action' },
-      { status: 500 }
-    );
+    console.error('Action execution error:', error);
+    return NextResponse.json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Action execution failed',
+    }, { status: 500 });
   }
 }

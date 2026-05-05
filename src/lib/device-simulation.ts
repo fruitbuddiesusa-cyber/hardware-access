@@ -537,6 +537,323 @@ function simulatePrinterAction(action: string, params: Record<string, unknown>):
   }
 }
 
+// ─── Humanoid simulation ─────────────────────────────────────────────
+function simulateHumanoidAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
+  switch (action) {
+    case 'stand_up':
+      return {
+        success: true,
+        data: { posture: 'standing', balance: 'stable', battery: `${randInt(60, 95)}%` },
+        message: 'Humanoid standing up',
+      };
+    case 'sit_down':
+      return {
+        success: true,
+        data: { posture: 'seated', balance: 'stable', battery: `${randInt(60, 95)}%` },
+        message: 'Humanoid sitting down',
+      };
+    case 'walk_to': {
+      const x = params.x || 1.0;
+      const y = params.y || 0.0;
+      return {
+        success: true,
+        data: { status: 'walking', target: { x, y }, speed: `${randFloat(0.3, 1.2, 1)} m/s`, battery: `${randInt(55, 90)}%` },
+        message: `Walking to (${x}, ${y})`,
+      };
+    }
+    case 'pick_up':
+      return {
+        success: true,
+        data: { gripperStatus: 'closed', objectDetected: true, force: `${randFloat(1, 30, 1)}N` },
+        message: 'Object picked up',
+      };
+    case 'wave':
+      return {
+        success: true,
+        data: { arm: params.arm || 'right', gesture: 'wave', duration: '2s' },
+        message: 'Waving hand',
+      };
+    case 'speak':
+      return {
+        success: true,
+        data: { text: params.text || 'Hello', volume: params.volume || 'medium', language: 'en' },
+        message: `Speaking: "${params.text || 'Hello'}"`,
+      };
+    case 'emergency_stop':
+      return {
+        success: true,
+        data: { status: 'stopped', allJointsLocked: true, safeState: true },
+        message: 'EMERGENCY STOP — all joints locked',
+      };
+    default:
+      return {
+        success: true,
+        data: { action, params, executed: true },
+        message: `Humanoid action "${action}" executed`,
+      };
+  }
+}
+
+// ─── Phone simulation ────────────────────────────────────────────────
+function simulatePhoneAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
+  switch (action) {
+    case 'screenshot':
+      return {
+        success: true,
+        data: { fileUrl: `/screenshots/phone_${Date.now()}.png`, resolution: '1080x2400', fileSize: `${randFloat(0.5, 3, 1)}MB` },
+        message: 'Screenshot captured',
+      };
+    case 'tap':
+      return {
+        success: true,
+        data: { x: params.x || 540, y: params.y || 1200, duration: '100ms' },
+        message: `Tap at (${params.x || 540}, ${params.y || 1200})`,
+      };
+    case 'type_text':
+      return {
+        success: true,
+        data: { text: params.text || '', method: 'ime_inject' },
+        message: `Typed: "${(params.text as string || '').slice(0, 30)}"`,
+      };
+    case 'open_app':
+      return {
+        success: true,
+        data: { app: params.app || 'settings', launched: true },
+        message: `Opened ${params.app || 'settings'}`,
+      };
+    case 'take_phone_photo':
+      return {
+        success: true,
+        data: { fileUrl: `/captures/phone_${Date.now()}.jpg`, resolution: '12MP', camera: params.camera || 'rear' },
+        message: 'Phone photo captured',
+      };
+    case 'send_sms':
+      return {
+        success: true,
+        data: { to: params.to || 'unknown', status: 'sent', timestamp: new Date().toISOString() },
+        message: `SMS sent to ${params.to || 'unknown'}`,
+      };
+    default:
+      return {
+        success: true,
+        data: { action, params, executed: true },
+        message: `Phone action "${action}" executed`,
+      };
+  }
+}
+
+// ─── IoT simulation ──────────────────────────────────────────────────
+function simulateIoTAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
+  switch (action) {
+    case 'discover_devices':
+      return {
+        success: true,
+        data: { found: randInt(3, 15), devices: ['smart_light_1', 'thermostat_1', 'lock_1'].slice(0, randInt(1, 3)) },
+        message: 'IoT device scan complete',
+      };
+    case 'turn_on':
+      return {
+        success: true,
+        data: { device: params.device || 'default', state: 'on' },
+        message: `${params.device || 'Device'} turned on`,
+      };
+    case 'turn_off':
+      return {
+        success: true,
+        data: { device: params.device || 'default', state: 'off' },
+        message: `${params.device || 'Device'} turned off`,
+      };
+    case 'toggle':
+      return {
+        success: true,
+        data: { device: params.device || 'default', state: 'toggled' },
+        message: `${params.device || 'Device'} toggled`,
+      };
+    case 'set_brightness':
+      return {
+        success: true,
+        data: { device: params.device || 'light', brightness: params.brightness || 50 },
+        message: `Brightness set to ${params.brightness || 50}%`,
+      };
+    case 'set_temperature':
+      return {
+        success: true,
+        data: { device: params.device || 'thermostat', temperature: params.temperature || 22, unit: '°C' },
+        message: `Temperature set to ${params.temperature || 22}°C`,
+      };
+    case 'get_state':
+      return {
+        success: true,
+        data: { device: params.device || 'default', state: Math.random() > 0.5 ? 'on' : 'off', lastUpdated: new Date().toISOString() },
+        message: 'Device state retrieved',
+      };
+    default:
+      return {
+        success: true,
+        data: { action, params, executed: true },
+        message: `IoT action "${action}" executed`,
+      };
+  }
+}
+
+// ─── CNC simulation ──────────────────────────────────────────────────
+function simulateCNCAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
+  switch (action) {
+    case 'home':
+      return {
+        success: true,
+        data: { position: { X: 0, Y: 0, Z: 0 }, status: 'homed' },
+        message: 'CNC homed successfully',
+      };
+    case 'move_to':
+      return {
+        success: true,
+        data: { target: params.target || { X: 0, Y: 0, Z: 0 }, feedRate: params.feedRate || 1000, status: 'moving' },
+        message: 'Moving to target position',
+      };
+    case 'set_spindle':
+      return {
+        success: true,
+        data: { rpm: params.rpm || 10000, direction: params.direction || 'CW', status: 'spinning' },
+        message: `Spindle set to ${params.rpm || 10000} RPM`,
+      };
+    case 'start_job':
+      return {
+        success: true,
+        data: { jobId: `cnc_${Date.now()}`, file: params.file || 'part.nc', progress: 0, estimatedTime: `${randInt(5, 60)}m` },
+        message: 'CNC job started',
+      };
+    case 'pause':
+      return {
+        success: true,
+        data: { progress: randInt(10, 80), status: 'paused', spindle: 'stopped' },
+        message: 'CNC job paused',
+      };
+    case 'stop':
+      return {
+        success: true,
+        data: { status: 'stopped', spindle: 'stopped', position: { X: randFloat(0, 300, 1), Y: randFloat(0, 200, 1), Z: randFloat(0, 100, 1) } },
+        message: 'CNC job stopped',
+      };
+    case 'get_status':
+      return {
+        success: true,
+        data: { status: 'idle', position: { X: randFloat(0, 300, 1), Y: randFloat(0, 200, 1), Z: randFloat(0, 100, 1) }, spindleRpm: 0, enclosure: 'closed' },
+        message: 'CNC status retrieved',
+      };
+    default:
+      return {
+        success: true,
+        data: { action, params, executed: true },
+        message: `CNC action "${action}" executed`,
+      };
+  }
+}
+
+// ─── Laser simulation ────────────────────────────────────────────────
+function simulateLaserAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
+  switch (action) {
+    case 'upload_design':
+      return {
+        success: true,
+        data: { file: params.file || 'design.svg', loaded: true, dimensions: { width: 300, height: 200 } },
+        message: 'Design uploaded',
+      };
+    case 'set_power':
+      return {
+        success: true,
+        data: { power: params.power || 50, unit: '%' },
+        message: `Laser power set to ${params.power || 50}%`,
+      };
+    case 'set_speed':
+      return {
+        success: true,
+        data: { speed: params.speed || 100, unit: 'mm/s' },
+        message: `Laser speed set to ${params.speed || 100}mm/s`,
+      };
+    case 'start_cut':
+      return {
+        success: true,
+        data: { jobId: `laser_${Date.now()}`, status: 'cutting', power: params.power || 80, speed: params.speed || 50, estimatedTime: `${randInt(1, 20)}m` },
+        message: 'Laser cut started',
+      };
+    case 'pause':
+      return {
+        success: true,
+        data: { status: 'paused', laserOff: true },
+        message: 'Laser cut paused',
+      };
+    case 'stop':
+      return {
+        success: true,
+        data: { status: 'stopped', laserOff: true, cooling: true },
+        message: 'Laser cut stopped',
+      };
+    default:
+      return {
+        success: true,
+        data: { action, params, executed: true },
+        message: `Laser action "${action}" executed`,
+      };
+  }
+}
+
+// ─── AGV simulation ──────────────────────────────────────────────────
+function simulateAgvAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
+  switch (action) {
+    case 'navigate_to': {
+      const location = params.location || 'dock_a';
+      return {
+        success: true,
+        data: { status: 'navigating', target: location, speed: `${randFloat(0.5, 1.5, 1)} m/s`, battery: `${randInt(40, 95)}%`, eta: `${randInt(10, 120)}s` },
+        message: `Navigating to ${location}`,
+      };
+    }
+    case 'follow_path':
+      return {
+        success: true,
+        data: { pathId: params.pathId || 'path_1', waypoints: randInt(3, 10), status: 'following', speed: `${randFloat(0.3, 1.0, 1)} m/s` },
+        message: 'Following path',
+      };
+    case 'dock':
+      return {
+        success: true,
+        data: { station: params.station || 'dock_1', status: 'docked', charging: true },
+        message: 'AGV docked',
+      };
+    case 'undock':
+      return {
+        success: true,
+        data: { station: params.station || 'dock_1', status: 'undocked', charging: false },
+        message: 'AGV undocked',
+      };
+    case 'load':
+      return {
+        success: true,
+        data: { payload: params.payload || 'package_a', weight: `${randFloat(1, 50, 1)}kg`, status: 'loaded' },
+        message: 'Cargo loaded',
+      };
+    case 'unload':
+      return {
+        success: true,
+        data: { payload: params.payload || 'package_a', status: 'unloaded', weight: '0kg' },
+        message: 'Cargo unloaded',
+      };
+    case 'get_map':
+      return {
+        success: true,
+        data: { mapSize: '100x80m', obstacles: randInt(5, 20), chargingStations: randInt(2, 5) },
+        message: 'Map data retrieved',
+      };
+    default:
+      return {
+        success: true,
+        data: { action, params, executed: true },
+        message: `AGV action "${action}" executed`,
+      };
+  }
+}
+
 // ─── Generic device simulation ───────────────────────────────────────
 function simulateGenericAction(action: string, params: Record<string, unknown>): Record<string, unknown> {
   switch (action) {
@@ -569,20 +886,33 @@ export function simulateDeviceAction(
   params: Record<string, unknown>
 ): Record<string, unknown> {
   switch (deviceType) {
+    case 'humanoid':
+      return simulateHumanoidAction(action, params);
     case 'camera':
       return simulateCameraAction(action, params);
     case 'printer_3d':
       return simulate3DPrinterAction(action, params);
     case 'drone':
       return simulateDroneAction(action, params);
+    case 'phone':
+      return simulatePhoneAction(action, params);
+    case 'iot':
+      return simulateIoTAction(action, params);
+    case 'arm':
+    case 'robot_arm':
+      return simulateRobotArmAction(action, params);
+    case 'cnc':
+      return simulateCNCAction(action, params);
+    case 'laser':
+      return simulateLaserAction(action, params);
+    case 'agv':
+      return simulateAgvAction(action, params);
+    case 'sensor':
+      return simulateSensorAction(action, params);
     case 'webcam':
       return simulateWebcamAction(action, params);
     case 'microcontroller':
       return simulateMicrocontrollerAction(action, params);
-    case 'sensor':
-      return simulateSensorAction(action, params);
-    case 'robot_arm':
-      return simulateRobotArmAction(action, params);
     case 'printer':
       return simulatePrinterAction(action, params);
     default:

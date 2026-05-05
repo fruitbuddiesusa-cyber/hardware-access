@@ -1,91 +1,44 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
-  Camera,
-  Printer,
-  Joystick,
-  Monitor,
-  Cpu,
-  Battery,
-  Thermometer,
-  MapPin,
-  Activity,
-  Play,
-  Pause,
-  Square,
-  ArrowUp,
-  ArrowDown,
-  RotateCcw,
-  Clock,
-  Hash,
-  Wifi,
-  Usb,
-  Bluetooth,
-  ThermometerSun,
-  FileText,
-  Grab,
-  CircuitBoard,
+  Bot, Plane, Printer, Camera, Smartphone, Home, Grab, Cog, Zap, Truck, Thermometer,
+  ShieldAlert, Clock, Activity, Hash, Usb, Wifi, Bluetooth, EthernetPort,
+  CheckCircle2, XCircle, Loader2, Settings, Wrench, History,
 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Slider } from '@/components/ui/slider'
-import { Switch } from '@/components/ui/switch'
-import { Progress } from '@/components/ui/progress'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { useHardwareStore } from '@/store/hardware-store'
-import type { Device, DeviceType } from '@/store/hardware-store'
+import { Separator } from '@/components/ui/separator'
+import { useHardwareStore, DEVICE_CONFIG, DEVICE_ACTIONS, STATUS_CONFIG } from '@/store/hardware-store'
+import type { Device, CommandEntry } from '@/store/hardware-store'
+import { getDeviceMetrics } from '@/lib/api-mapper'
 
-const deviceIconMap: Record<DeviceType, React.ReactNode> = {
-  camera: <Camera className="w-5 h-5" />,
-  printer3d: <Printer className="w-5 h-5" />,
-  drone: <Joystick className="w-5 h-5" />,
-  webcam: <Monitor className="w-5 h-5" />,
-  generic: <Cpu className="w-5 h-5" />,
+const ICON_COMPONENTS: Record<string, React.ComponentType<{ className?: string }>> = {
+  Bot, Plane, Printer, Camera, Smartphone, Home, Grab, Cog, Zap, Truck, Thermometer,
 }
 
-const apiTypeIconMap: Record<string, React.ReactNode> = {
-  microcontroller: <CircuitBoard className="w-5 h-5" />,
-  sensor: <ThermometerSun className="w-5 h-5" />,
-  robot_arm: <Grab className="w-5 h-5" />,
-  printer: <FileText className="w-5 h-5" />,
+function getDeviceIcon(type: string) {
+  const config = DEVICE_CONFIG[type]
+  const iconName = config?.icon || 'Zap'
+  const IconComp = ICON_COMPONENTS[iconName] || Zap
+  return <IconComp className="w-5 h-5" />
 }
 
-const statusColors: Record<string, string> = {
-  connected: 'bg-emerald-400',
-  busy: 'bg-amber-400',
-  disconnected: 'bg-red-400',
-  error: 'bg-red-500',
-}
-
-const statusBadge: Record<string, string> = {
-  connected: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
-  busy: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
-  disconnected: 'border-red-500/30 bg-red-500/10 text-red-400',
-  error: 'border-red-500/30 bg-red-500/10 text-red-400',
-}
-
-const statusLabel: Record<string, string> = {
-  connected: 'Online',
-  busy: 'Busy',
-  disconnected: 'Offline',
-  error: 'Error',
-}
-
-const connectionIconMap: Record<string, React.ReactNode> = {
+const CONNECTION_ICON_MAP: Record<string, React.ReactNode> = {
   USB: <Usb className="w-3.5 h-3.5" />,
   WiFi: <Wifi className="w-3.5 h-3.5" />,
   BT: <Bluetooth className="w-3.5 h-3.5" />,
+  Ethernet: <EthernetPort className="w-3.5 h-3.5" />,
 }
 
-function getDeviceIcon(device: Device): React.ReactNode {
-  if (device._apiType && apiTypeIconMap[device._apiType]) {
-    return apiTypeIconMap[device._apiType]
-  }
-  return deviceIconMap[device.type]
+const COMMAND_STATUS_CONFIG: Record<string, { icon: React.ReactNode; color: string }> = {
+  success: { icon: <CheckCircle2 className="w-3.5 h-3.5" />, color: 'text-emerald-400' },
+  failed: { icon: <XCircle className="w-3.5 h-3.5" />, color: 'text-red-400' },
+  pending: { icon: <Loader2 className="w-3.5 h-3.5 animate-spin" />, color: 'text-amber-400' },
+  running: { icon: <Loader2 className="w-3.5 h-3.5 animate-spin" />, color: 'text-sky-400' },
 }
 
 export function DeviceDetailPanel() {
@@ -97,36 +50,61 @@ export function DeviceDetailPanel() {
     <DeviceDetailPanelInner
       key={selectedDevice.id}
       device={selectedDevice}
-      selectDevice={selectDevice}
+      onClose={() => selectDevice(null)}
     />
   )
 }
 
-function DeviceDetailPanelInner({
-  device: selectedDevice,
-  selectDevice,
-}: {
-  device: NonNullable<ReturnType<typeof useHardwareStore>['selectedDevice']>
-  selectDevice: (device: null) => void
-}) {
-  const { updateDevice, addActivity } = useHardwareStore()
-  const [localAltitude, setLocalAltitude] = useState(selectedDevice.altitude || 50)
-  const [localHotend, setLocalHotend] = useState(selectedDevice.targetHotendTemp || 200)
-  const [localBed, setLocalBed] = useState(selectedDevice.targetBedTemp || 60)
+function DeviceDetailPanelInner({ device, onClose }: { device: Device; onClose: () => void }) {
+  const { addActivity, updateDevice } = useHardwareStore()
+  const [commands, setCommands] = useState<CommandEntry[]>([])
+  const [actionLoading, setActionLoading] = useState<string | null>(null)
 
-  const device = selectedDevice
+  const config = DEVICE_CONFIG[device.type] || { icon: 'Zap', color: '#64748b', label: device.type }
+  const statusConfig = STATUS_CONFIG[device.status] || STATUS_CONFIG.disconnected
   const isConnected = device.status === 'connected' || device.status === 'busy'
-  const deviceColor = device.color || '#10B981'
+  const deviceColor = config.color
+  const metrics = getDeviceMetrics(device)
+  const actions = DEVICE_ACTIONS[device.type] || []
+
+  // Fetch command history
+  useEffect(() => {
+    const fetchCommands = async () => {
+      try {
+        const res = await fetch(`/api/devices/${device.id}`)
+        if (res.ok) {
+          const data = await res.json()
+          if (data.success && data.data?.commands) {
+            setCommands(
+              data.data.commands.map((c: Record<string, unknown>) => ({
+                id: String(c.id),
+                action: String(c.action || ''),
+                status: String(c.status || 'pending'),
+                latency: typeof c.latency === 'number' ? c.latency : undefined,
+                result: c.result ? String(c.result) : undefined,
+                error: c.error ? String(c.error) : undefined,
+                timestamp: String(c.createdAt || new Date().toISOString()),
+              }))
+            )
+          }
+        }
+      } catch {
+        // Commands not available
+      }
+    }
+    fetchCommands()
+  }, [device.id])
 
   const executeAction = async (action: string, params?: Record<string, unknown>) => {
+    setActionLoading(action)
     addActivity({
       id: crypto.randomUUID(),
-      type: 'pending',
+      level: 'info',
+      category: 'device',
       message: `Executing ${action} on ${device.name}...`,
       timestamp: new Date().toISOString(),
       deviceId: device.id,
       deviceName: device.name,
-      action,
     })
 
     try {
@@ -138,642 +116,429 @@ function DeviceDetailPanelInner({
 
       if (res.ok) {
         const data = await res.json()
+        const success = data.success
         addActivity({
           id: crypto.randomUUID(),
-          type: 'success',
-          message: data.data?.message || `${action} executed on ${device.name}`,
+          level: success ? 'info' : 'error',
+          category: 'device',
+          message: success
+            ? (data.data?.result?.message || `${action} executed on ${device.name}`)
+            : `${action} failed on ${device.name}`,
           timestamp: new Date().toISOString(),
           deviceId: device.id,
           deviceName: device.name,
-          action,
         })
+        // Update device status if emergency_stop
+        if (action === 'emergency_stop' && success) {
+          updateDevice(device.id, { status: 'disconnected' })
+        }
       } else {
         addActivity({
           id: crypto.randomUUID(),
-          type: 'failed',
+          level: 'error',
+          category: 'device',
           message: `Failed to ${action} on ${device.name}`,
           timestamp: new Date().toISOString(),
           deviceId: device.id,
           deviceName: device.name,
-          action,
         })
       }
     } catch {
       addActivity({
         id: crypto.randomUUID(),
-        type: 'failed',
+        level: 'error',
+        category: 'device',
         message: `Network error: ${action} on ${device.name}`,
         timestamp: new Date().toISOString(),
         deviceId: device.id,
         deviceName: device.name,
-        action,
       })
+    } finally {
+      setActionLoading(null)
     }
   }
 
-  // Determine which control panel to show
-  const apiType = device._apiType
-
   return (
-    <Sheet open={!!device} onOpenChange={(open) => !open && selectDevice(null)}>
+    <Sheet open={!!device} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
-        className="w-full sm:max-w-lg bg-slate-900 border-slate-700/50 text-white overflow-hidden p-0"
+        className="w-full sm:max-w-lg bg-[#0a0f1e] border-slate-700/50 text-white overflow-hidden p-0"
       >
-        <SheetHeader className="p-4 pb-3 border-b border-slate-700/50">
+        {/* Header */}
+        <SheetHeader className="p-4 pb-3 border-b border-slate-700/50 bg-[#0f172a]/80">
           <div className="flex items-center gap-3">
             <div
               className="flex items-center justify-center w-10 h-10 rounded-lg"
               style={{
-                backgroundColor: isConnected ? `${deviceColor}33` : 'rgba(51,65,85,0.5)',
-                color: isConnected ? deviceColor : '#64748b',
+                backgroundColor: isConnected ? `${deviceColor}22` : 'rgba(51,65,85,0.3)',
+                color: isConnected ? deviceColor : '#475569',
               }}
             >
-              {getDeviceIcon(device)}
+              {getDeviceIcon(device.type)}
             </div>
             <div className="flex-1">
               <SheetTitle className="text-white text-base">{device.name}</SheetTitle>
               <SheetDescription className="text-slate-500 text-xs">
-                {device.brand}
-                {apiType && apiType !== device.type && ` · ${apiType.replace('_', ' ')}`}
+                {config.label} · {device.protocol}
               </SheetDescription>
             </div>
-            <Badge variant="outline" className={statusBadge[device.status]}>
-              <div className={`w-1.5 h-1.5 rounded-full ${statusColors[device.status]} mr-1.5`} />
-              {statusLabel[device.status]}
+            <Badge variant="outline" className={`${statusConfig.dotClass.replace('bg-', 'border-').replace('400', '500/30')} bg-transparent text-xs`} style={{ color: statusConfig.color, borderColor: `${statusConfig.color}40` }}>
+              <div className={`w-1.5 h-1.5 rounded-full ${statusConfig.dotClass} mr-1.5`} />
+              {statusConfig.label}
             </Badge>
           </div>
 
-          {/* Device Info Row */}
+          {/* Info Row */}
           <div className="flex items-center gap-3 mt-3 text-xs text-slate-400">
             <div className="flex items-center gap-1">
-              {connectionIconMap[device.connectionType]}
-              <span>{device.connectionType}</span>
+              {CONNECTION_ICON_MAP[device.connection] || <Wifi className="w-3.5 h-3.5" />}
+              <span>{device.connection}</span>
             </div>
-            {device.ipAddress && (
-              <div className="flex items-center gap-1">
-                <Hash className="w-3 h-3" />
-                <span>{device.ipAddress}</span>
-              </div>
-            )}
-            {device.firmware && (
-              <div className="flex items-center gap-1">
-                <Activity className="w-3 h-3" />
-                <span>v{device.firmware}</span>
-              </div>
-            )}
+            <div className="flex items-center gap-1">
+              <Hash className="w-3 h-3" />
+              <span>{device.id.slice(0, 8)}</span>
+            </div>
             <div className="flex items-center gap-1">
               <Clock className="w-3 h-3" />
               <span>{new Date(device.lastSeen).toLocaleTimeString()}</span>
             </div>
+            {device.safetyCritical && (
+              <div className="flex items-center gap-1 text-amber-400">
+                <ShieldAlert className="w-3 h-3" />
+                <span>Safety</span>
+              </div>
+            )}
           </div>
         </SheetHeader>
 
-        <ScrollArea className="h-[calc(100vh-12rem)]">
-          <div className="p-4 space-y-5">
-            {/* Live Metrics */}
-            <div>
-              <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
-                Live Metrics
-              </h4>
-              <div className="grid grid-cols-2 gap-2">
-                {device.metrics.map((metric, i) => (
-                  <div
-                    key={i}
-                    className="bg-slate-800/50 border border-slate-700/30 rounded-lg p-3"
-                  >
-                    <div className="text-[10px] text-slate-500 mb-1">{metric.label}</div>
-                    <div className="text-lg font-bold text-white">
-                      {metric.value}
-                      <span className="text-xs text-slate-400 ml-0.5">{metric.unit || ''}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+        {/* Tabs */}
+        <Tabs defaultValue="overview" className="flex flex-col h-[calc(100vh-10rem)]">
+          <TabsList className="w-full justify-start bg-transparent border-b border-slate-700/50 rounded-none px-4 h-9 gap-0">
+            <TabsTrigger
+              value="overview"
+              className="data-[state=active]:bg-transparent data-[state=active]:text-emerald-400 data-[state=active]:border-b-2 data-[state=active]:border-emerald-400 data-[state=active]:shadow-none rounded-none text-slate-400 text-xs px-3 h-9"
+            >
+              Overview
+            </TabsTrigger>
+            <TabsTrigger
+              value="controls"
+              className="data-[state=active]:bg-transparent data-[state=active]:text-emerald-400 data-[state=active]:border-b-2 data-[state=active]:border-emerald-400 data-[state=active]:shadow-none rounded-none text-slate-400 text-xs px-3 h-9"
+            >
+              Controls
+            </TabsTrigger>
+            <TabsTrigger
+              value="commands"
+              className="data-[state=active]:bg-transparent data-[state=active]:text-emerald-400 data-[state=active]:border-b-2 data-[state=active]:border-emerald-400 data-[state=active]:shadow-none rounded-none text-slate-400 text-xs px-3 h-9"
+            >
+              Commands
+            </TabsTrigger>
+            <TabsTrigger
+              value="settings"
+              className="data-[state=active]:bg-transparent data-[state=active]:text-emerald-400 data-[state=active]:border-b-2 data-[state=active]:border-emerald-400 data-[state=active]:shadow-none rounded-none text-slate-400 text-xs px-3 h-9"
+            >
+              Settings
+            </TabsTrigger>
+          </TabsList>
 
-            <Separator className="bg-slate-700/30" />
-
-            {/* Device-Specific Controls */}
-            <div>
-              <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
-                Controls
-              </h4>
-
-              {/* Camera Controls */}
-              {device.type === 'camera' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="text-[10px] text-slate-500 mb-1 block">ISO</label>
-                      <Select
-                        value={device.iso || '400'}
-                        onValueChange={(v) => updateDevice(device.id, { iso: v })}
-                      >
-                        <SelectTrigger className="h-8 text-xs bg-slate-800/50 border-slate-700/30 text-white">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="bg-slate-800 border-slate-700">
-                          <SelectItem value="100">100</SelectItem>
-                          <SelectItem value="200">200</SelectItem>
-                          <SelectItem value="400">400</SelectItem>
-                          <SelectItem value="800">800</SelectItem>
-                          <SelectItem value="1600">1600</SelectItem>
-                          <SelectItem value="3200">3200</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-500 mb-1 block">Shutter</label>
-                      <Select
-                        value={device.shutterSpeed || '1/125'}
-                        onValueChange={(v) => updateDevice(device.id, { shutterSpeed: v })}
-                      >
-                        <SelectTrigger className="h-8 text-xs bg-slate-800/50 border-slate-700/30 text-white">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="bg-slate-800 border-slate-700">
-                          <SelectItem value="1/30">1/30</SelectItem>
-                          <SelectItem value="1/60">1/60</SelectItem>
-                          <SelectItem value="1/125">1/125</SelectItem>
-                          <SelectItem value="1/250">1/250</SelectItem>
-                          <SelectItem value="1/500">1/500</SelectItem>
-                          <SelectItem value="1/1000">1/1000</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <label className="text-[10px] text-slate-500 mb-1 block">Aperture</label>
-                      <Select
-                        value={device.aperture || 'f/5.6'}
-                        onValueChange={(v) => updateDevice(device.id, { aperture: v })}
-                      >
-                        <SelectTrigger className="h-8 text-xs bg-slate-800/50 border-slate-700/30 text-white">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="bg-slate-800 border-slate-700">
-                          <SelectItem value="f/2.8">f/2.8</SelectItem>
-                          <SelectItem value="f/4">f/4</SelectItem>
-                          <SelectItem value="f/5.6">f/5.6</SelectItem>
-                          <SelectItem value="f/8">f/8</SelectItem>
-                          <SelectItem value="f/11">f/11</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="aspect-video bg-slate-800/30 border border-slate-700/30 rounded-lg flex items-center justify-center">
-                    <div className="text-center">
-                      <Camera className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-                      <span className="text-xs text-slate-500">Live View</span>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <Button
-                      onClick={() => executeAction('capture_photo')}
-                      disabled={!isConnected}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                    >
-                      <Camera className="w-4 h-4" /> Capture
-                    </Button>
-                    <Button
-                      onClick={() => executeAction(device.capturing ? 'stop_stream' : 'capture_video')}
-                      disabled={!isConnected}
-                      variant="outline"
-                      className="flex-1 border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                    >
-                      {device.capturing ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                      {device.capturing ? 'Stop' : 'Video'}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* 3D Printer Controls */}
-              {device.type === 'printer3d' && (
-                <div className="space-y-4">
-                  <div className="space-y-3">
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs text-slate-400 flex items-center gap-1">
-                          <Thermometer className="w-3 h-3 text-red-400" /> Hotend
-                        </label>
-                        <span className="text-xs text-white font-mono">
-                          {device.hotendTemp || 0}°C / {localHotend}°C
-                        </span>
-                      </div>
-                      <Slider
-                        value={[localHotend]}
-                        onValueChange={(v) => setLocalHotend(v[0])}
-                        min={0}
-                        max={300}
-                        step={5}
-                        className="py-1"
-                      />
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs text-slate-400 flex items-center gap-1">
-                          <Thermometer className="w-3 h-3 text-amber-400" /> Bed
-                        </label>
-                        <span className="text-xs text-white font-mono">
-                          {device.bedTemp || 0}°C / {localBed}°C
-                        </span>
-                      </div>
-                      <Slider
-                        value={[localBed]}
-                        onValueChange={(v) => setLocalBed(v[0])}
-                        min={0}
-                        max={120}
-                        step={5}
-                        className="py-1"
-                      />
-                    </div>
-                    <Button
-                      onClick={() => executeAction('temperature', { target: 'nozzle', temperature: localHotend })}
-                      disabled={!isConnected}
-                      size="sm"
-                      variant="outline"
-                      className="w-full border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10"
-                    >
-                      Set Temperatures
-                    </Button>
-                  </div>
-
-                  {(device.printing || device.paused) && (
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs text-slate-400">Print Progress</label>
-                        <span className="text-xs text-white font-mono">{device.printProgress || 0}%</span>
-                      </div>
-                      <Progress value={device.printProgress || 0} className="h-2 bg-slate-700" />
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded p-2 text-center">
-                      <div className="text-[10px] text-slate-500">X</div>
-                      <div className="text-sm font-mono text-white">{device.posX?.toFixed(1) || '0.0'}</div>
-                    </div>
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded p-2 text-center">
-                      <div className="text-[10px] text-slate-500">Y</div>
-                      <div className="text-sm font-mono text-white">{device.posY?.toFixed(1) || '0.0'}</div>
-                    </div>
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded p-2 text-center">
-                      <div className="text-[10px] text-slate-500">Z</div>
-                      <div className="text-sm font-mono text-white">{device.posZ?.toFixed(1) || '0.0'}</div>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    {!device.printing ? (
-                      <Button
-                        onClick={() => executeAction('start_print')}
-                        disabled={!isConnected}
-                        className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                      >
-                        <Play className="w-4 h-4" /> Print
-                      </Button>
-                    ) : (
-                      <Button
-                        onClick={() => executeAction(device.paused ? 'resume' : 'pause')}
-                        disabled={!isConnected}
-                        variant="outline"
-                        className="flex-1 border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                      >
-                        {device.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-                        {device.paused ? 'Resume' : 'Pause'}
-                      </Button>
-                    )}
-                    <Button
-                      onClick={() => executeAction('cancel')}
-                      disabled={!isConnected || (!device.printing && !device.paused)}
-                      variant="outline"
-                      className="flex-1 border-red-500/30 text-red-400 hover:bg-red-500/10 gap-2"
-                    >
-                      <Square className="w-4 h-4" /> Cancel
-                    </Button>
-                  </div>
-
-                  <Button
-                    onClick={() => executeAction('home')}
-                    disabled={!isConnected}
-                    variant="outline"
-                    size="sm"
-                    className="w-full border-slate-600/50 text-slate-400 hover:bg-slate-700/50 gap-2"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Home All Axes
-                  </Button>
-                </div>
-              )}
-
-              {/* Drone Controls */}
-              {device.type === 'drone' && (
-                <div className="space-y-4">
-                  {(device.gpsLat !== undefined && device.gpsLng !== undefined) && (
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded-lg p-3">
-                      <div className="flex items-center gap-2 mb-2">
-                        <MapPin className="w-4 h-4 text-emerald-400" />
-                        <span className="text-xs font-medium text-slate-300">GPS Position</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <span className="text-[10px] text-slate-500">Latitude</span>
-                          <div className="text-sm font-mono text-white">{device.gpsLat.toFixed(6)}</div>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-slate-500">Longitude</span>
-                          <div className="text-sm font-mono text-white">{device.gpsLng.toFixed(6)}</div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
+          {/* Overview Tab */}
+          <TabsContent value="overview" className="flex-1 overflow-auto m-0">
+            <ScrollArea className="h-full">
+              <div className="p-4 space-y-5">
+                {/* Live Metrics */}
+                {metrics.length > 0 && (
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs text-slate-400">Target Altitude</label>
-                      <span className="text-xs text-white font-mono">{localAltitude}m</span>
+                    <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5" /> Live Metrics
+                    </h4>
+                    <div className="grid grid-cols-2 gap-2">
+                      {metrics.map((metric, i) => (
+                        <div
+                          key={i}
+                          className="bg-slate-800/40 border border-slate-700/30 rounded-lg p-3"
+                        >
+                          <div className="text-[10px] text-slate-500 mb-1">{metric.label}</div>
+                          <div className="text-lg font-bold text-white">
+                            {metric.value}
+                            <span className="text-xs text-slate-400 ml-0.5">{metric.unit || ''}</span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <Slider
-                      value={[localAltitude]}
-                      onValueChange={(v) => setLocalAltitude(v[0])}
-                      min={0}
-                      max={200}
-                      step={5}
-                      className="py-1"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded p-2 text-center">
-                      <Battery className="w-3 h-3 text-emerald-400 mx-auto mb-1" />
-                      <div className="text-sm font-bold text-white">{device.battery || 0}%</div>
-                      <div className="text-[10px] text-slate-500">Battery</div>
-                    </div>
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded p-2 text-center">
-                      <ArrowUp className="w-3 h-3 text-amber-400 mx-auto mb-1" />
-                      <div className="text-sm font-bold text-white">{device.altitude || 0}m</div>
-                      <div className="text-[10px] text-slate-500">Altitude</div>
-                    </div>
-                    <div className="bg-slate-800/50 border border-slate-700/30 rounded p-2 text-center">
-                      <Activity className="w-3 h-3 text-sky-400 mx-auto mb-1" />
-                      <div className="text-sm font-bold text-white">{device.speed || 0}</div>
-                      <div className="text-[10px] text-slate-500">m/s</div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    {!device.flying ? (
-                      <Button
-                        onClick={() => executeAction('takeoff', { altitude: localAltitude })}
-                        disabled={!isConnected}
-                        className="bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                      >
-                        <ArrowUp className="w-4 h-4" /> Takeoff
-                      </Button>
-                    ) : (
-                      <Button
-                        onClick={() => executeAction('land')}
-                        disabled={!isConnected}
-                        variant="outline"
-                        className="border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                      >
-                        <ArrowDown className="w-4 h-4" /> Land
-                      </Button>
-                    )}
-                    <Button
-                      onClick={() => executeAction('return')}
-                      disabled={!isConnected || !device.flying}
-                      variant="outline"
-                      className="border-slate-600/50 text-slate-400 hover:bg-slate-700/50 gap-2"
-                    >
-                      <RotateCcw className="w-4 h-4" /> Return
-                    </Button>
-                  </div>
-
-                  <Button
-                    onClick={() => executeAction('capture')}
-                    disabled={!isConnected}
-                    variant="outline"
-                    className="w-full border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 gap-2"
-                  >
-                    <Camera className="w-4 h-4" /> Aerial Capture
-                  </Button>
-                </div>
-              )}
-
-              {/* Webcam Controls */}
-              {device.type === 'webcam' && (
-                <div className="space-y-4">
-                  <div className="aspect-video bg-slate-800/30 border border-slate-700/30 rounded-lg flex items-center justify-center">
-                    <div className="text-center">
-                      <Monitor className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-                      <span className="text-xs text-slate-500">Webcam Feed</span>
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      onClick={() => executeAction('capture_photo')}
-                      disabled={!isConnected}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                    >
-                      <Camera className="w-4 h-4" /> Snapshot
-                    </Button>
-                    <Button
-                      onClick={() => executeAction('start_stream')}
-                      disabled={!isConnected}
-                      variant="outline"
-                      className="flex-1 border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                    >
-                      <Play className="w-4 h-4" /> Stream
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Sensor Controls (via _apiType) */}
-              {device.type === 'generic' && apiType === 'sensor' && (
-                <div className="space-y-4">
-                  <div className="flex gap-2">
-                    <Button
-                      onClick={() => executeAction('read')}
-                      disabled={!isConnected}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                    >
-                      <ThermometerSun className="w-4 h-4" /> Read Sensor
-                    </Button>
-                    <Button
-                      onClick={() => executeAction('calibrate')}
-                      disabled={!isConnected}
-                      variant="outline"
-                      className="flex-1 border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                    >
-                      Calibrate
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Microcontroller Controls (via _apiType) */}
-              {device.type === 'generic' && apiType === 'microcontroller' && (
-                <div className="space-y-4">
-                  <Button
-                    onClick={() => executeAction('status')}
-                    disabled={!isConnected}
-                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                  >
-                    <CircuitBoard className="w-4 h-4" /> Check Status
-                  </Button>
-                  <Button
-                    onClick={() => executeAction('upload_code')}
-                    disabled={!isConnected}
-                    variant="outline"
-                    className="w-full border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                  >
-                    Upload Code
-                  </Button>
-                </div>
-              )}
-
-              {/* Robot Arm Controls (via _apiType) */}
-              {device.type === 'generic' && apiType === 'robot_arm' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-2">
-                    <Button
-                      onClick={() => executeAction('grab')}
-                      disabled={!isConnected}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                    >
-                      <Grab className="w-4 h-4" /> Grab
-                    </Button>
-                    <Button
-                      onClick={() => executeAction('release')}
-                      disabled={!isConnected}
-                      variant="outline"
-                      className="border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                    >
-                      Release
-                    </Button>
-                    <Button
-                      onClick={() => executeAction('home')}
-                      disabled={!isConnected}
-                      variant="outline"
-                      className="border-slate-600/50 text-slate-400 hover:bg-slate-700/50 gap-2"
-                    >
-                      <RotateCcw className="w-4 h-4" /> Home
-                    </Button>
-                  </div>
-                  <Button
-                    onClick={() => executeAction('move', { joint: 'all' })}
-                    disabled={!isConnected}
-                    variant="outline"
-                    className="w-full border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 gap-2"
-                  >
-                    Move Arm
-                  </Button>
-                </div>
-              )}
-
-              {/* Printer Controls (via _apiType) */}
-              {device.type === 'generic' && apiType === 'printer' && (
-                <div className="space-y-4">
-                  <div className="flex gap-2">
-                    <Button
-                      onClick={() => executeAction('print')}
-                      disabled={!isConnected}
-                      className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white gap-2"
-                    >
-                      <FileText className="w-4 h-4" /> Print
-                    </Button>
-                    <Button
-                      onClick={() => executeAction('scan')}
-                      disabled={!isConnected}
-                      variant="outline"
-                      className="flex-1 border-amber-500/30 text-amber-400 hover:bg-amber-500/10 gap-2"
-                    >
-                      Scan
-                    </Button>
-                  </div>
-                  <Button
-                    onClick={() => executeAction('status')}
-                    disabled={!isConnected}
-                    variant="outline"
-                    className="w-full border-slate-600/50 text-slate-400 hover:bg-slate-700/50 gap-2"
-                  >
-                    <Activity className="w-4 h-4" /> Check Status
-                  </Button>
-                </div>
-              )}
-
-              {/* Generic Controls (no specific _apiType) */}
-              {device.type === 'generic' && !apiType && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between bg-slate-800/50 border border-slate-700/30 rounded-lg p-4">
-                    <div>
-                      <div className="text-sm font-medium text-white">Power</div>
-                      <div className="text-xs text-slate-500">{device.powerOn ? 'Device is ON' : 'Device is OFF'}</div>
-                    </div>
-                    <Switch
-                      checked={device.powerOn || false}
-                      onCheckedChange={(checked) => executeAction(checked ? 'on' : 'off')}
-                      disabled={device.status === 'disconnected'}
-                    />
-                  </div>
-                  <Button
-                    onClick={() => executeAction('status')}
-                    disabled={!isConnected}
-                    variant="outline"
-                    className="w-full border-slate-600/50 text-slate-400 hover:bg-slate-700/50 gap-2"
-                  >
-                    <Activity className="w-4 h-4" /> Check Status
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            <Separator className="bg-slate-700/30" />
-
-            {/* Device Info */}
-            <div>
-              <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
-                Device Info
-              </h4>
-              <div className="space-y-2 text-xs">
-                {device.ipAddress && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">IP / Port</span>
-                    <span className="text-slate-300 font-mono">{device.ipAddress}</span>
                   </div>
                 )}
-                {device.firmware && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Firmware</span>
-                    <span className="text-slate-300 font-mono">{device.firmware}</span>
-                  </div>
-                )}
-                {apiType && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Type</span>
-                    <span className="text-slate-300">{apiType.replace('_', ' ')}</span>
-                  </div>
-                )}
-                {device.capabilities && device.capabilities.length > 0 && (
+
+                <Separator className="bg-slate-700/30" />
+
+                {/* Capabilities */}
+                {device.capabilities.length > 0 && (
                   <div>
-                    <span className="text-slate-500">Capabilities</span>
-                    <div className="flex flex-wrap gap-1 mt-1">
+                    <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                      <Wrench className="w-3.5 h-3.5" /> Capabilities
+                    </h4>
+                    <div className="flex flex-wrap gap-1.5">
                       {device.capabilities.map((cap, i) => (
-                        <Badge key={i} variant="outline" className="text-[10px] border-slate-600/50 text-slate-400">
+                        <Badge
+                          key={i}
+                          variant="outline"
+                          className="text-[10px] border-slate-600/50 bg-slate-800/30 text-slate-300"
+                        >
                           {cap}
                         </Badge>
                       ))}
                     </div>
                   </div>
                 )}
+
+                <Separator className="bg-slate-700/30" />
+
+                {/* Device Info */}
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <Settings className="w-3.5 h-3.5" /> Device Info
+                  </h4>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Type</span>
+                      <span className="text-slate-300">{config.label}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Protocol</span>
+                      <span className="text-slate-300 font-mono">{device.protocol}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Connection</span>
+                      <span className="text-slate-300">{device.connection}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Safety Critical</span>
+                      <span className={device.safetyCritical ? 'text-amber-400' : 'text-slate-300'}>
+                        {device.safetyCritical ? 'Yes' : 'No'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Last Seen</span>
+                      <span className="text-slate-300">{new Date(device.lastSeen).toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">ID</span>
+                      <span className="text-slate-300 font-mono text-[10px]">{device.id}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator className="bg-slate-700/30" />
+
+                {/* Raw Metadata */}
+                {Object.keys(device.metadata).length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+                      Raw Metadata
+                    </h4>
+                    <pre className="text-[10px] text-slate-400 bg-slate-800/30 border border-slate-700/30 rounded-lg p-3 overflow-auto max-h-40 font-mono">
+                      {JSON.stringify(device.metadata, null, 2)}
+                    </pre>
+                  </div>
+                )}
               </div>
-            </div>
-          </div>
-        </ScrollArea>
+            </ScrollArea>
+          </TabsContent>
+
+          {/* Controls Tab */}
+          <TabsContent value="controls" className="flex-1 overflow-auto m-0">
+            <ScrollArea className="h-full">
+              <div className="p-4 space-y-3">
+                {actions.length > 0 ? (
+                  <>
+                    <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                      <Wrench className="w-3.5 h-3.5" /> Device Actions
+                    </h4>
+                    <div className="grid grid-cols-2 gap-2">
+                      {actions.map(({ action, label, variant }) => (
+                        <Button
+                          key={action}
+                          onClick={() => executeAction(action)}
+                          disabled={!isConnected && action !== 'emergency_stop' || actionLoading === action}
+                          variant={variant === 'default' ? 'default' : variant === 'destructive' ? 'destructive' : 'outline'}
+                          className={`h-10 text-xs gap-1.5 ${
+                            variant === 'default'
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              : variant === 'destructive'
+                                ? 'bg-red-600 hover:bg-red-500 text-white emergency-pulse'
+                                : variant === 'secondary'
+                                  ? 'border-slate-600/50 text-slate-300 hover:bg-slate-700/50'
+                                  : 'border-slate-600/50 text-slate-300 hover:bg-slate-700/50'
+                          }`}
+                        >
+                          {actionLoading === action ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : variant === 'destructive' ? (
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                          ) : null}
+                          {label}
+                        </Button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-12 text-slate-500">
+                    <Wrench className="w-8 h-8 mb-2 text-slate-600" />
+                    <p className="text-sm">No actions available for this device type</p>
+                  </div>
+                )}
+              </div>
+            </ScrollArea>
+          </TabsContent>
+
+          {/* Commands Tab */}
+          <TabsContent value="commands" className="flex-1 overflow-auto m-0">
+            <ScrollArea className="h-full">
+              <div className="p-4">
+                {commands.length > 0 ? (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5" /> Recent Commands
+                    </h4>
+                    {commands.map((cmd) => {
+                      const cmdConfig = COMMAND_STATUS_CONFIG[cmd.status] || COMMAND_STATUS_CONFIG.pending
+                      return (
+                        <div
+                          key={cmd.id}
+                          className="bg-slate-800/30 border border-slate-700/30 rounded-lg p-3"
+                        >
+                          <div className="flex items-center justify-between mb-1">
+                            <div className="flex items-center gap-2">
+                              <span className={cmdConfig.color}>{cmdConfig.icon}</span>
+                              <span className="text-sm font-medium text-white">{cmd.action}</span>
+                            </div>
+                            <span className="text-[10px] text-slate-500">
+                              {new Date(cmd.timestamp).toLocaleTimeString()}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 text-[10px]">
+                            <Badge
+                              variant="outline"
+                              className={`text-[10px] px-1.5 py-0 h-4 ${
+                                cmd.status === 'success'
+                                  ? 'border-emerald-500/30 text-emerald-400'
+                                  : cmd.status === 'failed'
+                                    ? 'border-red-500/30 text-red-400'
+                                    : 'border-amber-500/30 text-amber-400'
+                              }`}
+                            >
+                              {cmd.status}
+                            </Badge>
+                            {cmd.latency !== undefined && (
+                              <span className="text-slate-500">{cmd.latency}ms</span>
+                            )}
+                            {cmd.error && (
+                              <span className="text-red-400 truncate">{cmd.error}</span>
+                            )}
+                          </div>
+                          {cmd.result && (
+                            <pre className="text-[10px] text-slate-400 mt-2 bg-slate-800/50 rounded p-2 font-mono overflow-auto max-h-20">
+                              {cmd.result}
+                            </pre>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-12 text-slate-500">
+                    <History className="w-8 h-8 mb-2 text-slate-600" />
+                    <p className="text-sm">No command history</p>
+                  </div>
+                )}
+              </div>
+            </ScrollArea>
+          </TabsContent>
+
+          {/* Settings Tab */}
+          <TabsContent value="settings" className="flex-1 overflow-auto m-0">
+            <ScrollArea className="h-full">
+              <div className="p-4 space-y-5">
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <Settings className="w-3.5 h-3.5" /> Configuration
+                  </h4>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Device Name</span>
+                      <span className="text-slate-300 font-medium">{device.name}</span>
+                    </div>
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Device Type</span>
+                      <span className="text-slate-300">{config.label}</span>
+                    </div>
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Protocol</span>
+                      <span className="text-slate-300 font-mono">{device.protocol}</span>
+                    </div>
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Connection</span>
+                      <span className="text-slate-300">{device.connection}</span>
+                    </div>
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Safety Critical</span>
+                      <Badge variant="outline" className={device.safetyCritical ? 'border-amber-500/30 text-amber-400 text-[10px]' : 'border-slate-600/50 text-slate-400 text-[10px]'}>
+                        {device.safetyCritical ? 'Yes' : 'No'}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator className="bg-slate-700/30" />
+
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+                    Protocol Details
+                  </h4>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Protocol</span>
+                      <span className="text-slate-300 font-mono">{device.protocol}</span>
+                    </div>
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Transport</span>
+                      <span className="text-slate-300">{device.connection}</span>
+                    </div>
+                    <div className="flex justify-between bg-slate-800/30 rounded-lg p-3">
+                      <span className="text-slate-500">Last Seen</span>
+                      <span className="text-slate-300">{new Date(device.lastSeen).toLocaleString()}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator className="bg-slate-700/30" />
+
+                {/* Device-specific metadata display */}
+                <div>
+                  <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">
+                    Device Metadata
+                  </h4>
+                  <pre className="text-[10px] text-slate-400 bg-slate-800/30 border border-slate-700/30 rounded-lg p-3 overflow-auto max-h-60 font-mono">
+                    {JSON.stringify(device.metadata, null, 2)}
+                  </pre>
+                </div>
+
+                {/* Emergency Stop at bottom */}
+                {device.safetyCritical && (
+                  <>
+                    <Separator className="bg-slate-700/30" />
+                    <Button
+                      onClick={() => executeAction('emergency_stop')}
+                      variant="destructive"
+                      className="w-full emergency-pulse font-bold gap-2"
+                    >
+                      <ShieldAlert className="w-4 h-4" />
+                      EMERGENCY STOP
+                    </Button>
+                  </>
+                )}
+              </div>
+            </ScrollArea>
+          </TabsContent>
+        </Tabs>
       </SheetContent>
     </Sheet>
   )

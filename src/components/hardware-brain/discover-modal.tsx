@@ -1,6 +1,12 @@
 'use client'
 
-import { Camera, Printer, Joystick, Monitor, Cpu, Usb, Wifi, Bluetooth, Plus, ThermometerSun, FileText, Grab, CircuitBoard } from 'lucide-react'
+/* Discover Modal - scan and connect devices */
+
+import { useState } from 'react'
+import {
+  Bot, Plane, Printer, Camera, Smartphone, Home, Grab, Cog, Zap, Truck, Thermometer,
+  Usb, Wifi, Bluetooth, EthernetPort, Plus, Loader2, Radar,
+} from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -11,64 +17,50 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { useHardwareStore } from '@/store/hardware-store'
-import type { Device, DeviceType, ConnectionType } from '@/store/hardware-store'
+import { useHardwareStore, DEVICE_CONFIG, STATUS_CONFIG } from '@/store/hardware-store'
+import type { Device } from '@/store/hardware-store'
 import { mapApiDevice } from '@/lib/api-mapper'
 
-const deviceIconMap: Record<DeviceType, React.ReactNode> = {
-  camera: <Camera className="w-5 h-5" />,
-  printer3d: <Printer className="w-5 h-5" />,
-  drone: <Joystick className="w-5 h-5" />,
-  webcam: <Monitor className="w-5 h-5" />,
-  generic: <Cpu className="w-5 h-5" />,
+const ICON_COMPONENTS: Record<string, React.ComponentType<{ className?: string }>> = {
+  Bot, Plane, Printer, Camera, Smartphone, Home, Grab, Cog, Zap, Truck, Thermometer,
 }
 
-const apiTypeIconMap: Record<string, React.ReactNode> = {
-  microcontroller: <CircuitBoard className="w-5 h-5" />,
-  sensor: <ThermometerSun className="w-5 h-5" />,
-  robot_arm: <Grab className="w-5 h-5" />,
-  printer: <FileText className="w-5 h-5" />,
+function getDeviceIcon(type: string) {
+  const config = DEVICE_CONFIG[type]
+  const iconName = config?.icon || 'Zap'
+  const IconComp = ICON_COMPONENTS[iconName] || Zap
+  return <IconComp className="w-5 h-5" />
 }
 
-const connectionIconMap: Record<ConnectionType, React.ReactNode> = {
+const CONNECTION_ICON_MAP: Record<string, React.ReactNode> = {
   USB: <Usb className="w-3 h-3" />,
   WiFi: <Wifi className="w-3 h-3" />,
   BT: <Bluetooth className="w-3 h-3" />,
-}
-
-function getDeviceIcon(device: Device): React.ReactNode {
-  if (device._apiType && apiTypeIconMap[device._apiType]) {
-    return apiTypeIconMap[device._apiType]
-  }
-  return deviceIconMap[device.type]
+  Ethernet: <EthernetPort className="w-3 h-3" />,
 }
 
 export function DiscoverModal() {
   const {
     showDiscoverModal,
     setShowDiscoverModal,
+    isDiscovering,
     discoverResults,
     addDevice,
     addActivity,
   } = useHardwareStore()
+  const [connectingId, setConnectingId] = useState<string | null>(null)
 
   const handleConnect = async (device: Device) => {
-    // Map to API format
-    const connectionMap: Record<ConnectionType, string> = {
-      USB: 'usb',
-      WiFi: 'wifi',
-      BT: 'bluetooth',
-    }
+    setConnectingId(device.id)
 
     const apiPayload = {
       name: device.name,
-      type: device._apiType || device.type,
-      brand: device.brand,
-      connection: connectionMap[device.connectionType] || 'usb',
+      type: device.type,
+      protocol: device.protocol,
+      connection: device.connection.toLowerCase(),
       status: 'connected',
-      capabilities: device.capabilities || [],
-      icon: device.icon || 'Cpu',
-      color: device.color || '#10B981',
+      capabilities: JSON.stringify(device.capabilities || []),
+      safetyCritical: device.safetyCritical,
     }
 
     try {
@@ -84,108 +76,156 @@ export function DiscoverModal() {
           const mappedDevice = mapApiDevice(json.data as Record<string, unknown>)
           addDevice(mappedDevice)
         } else {
-          addDevice(device)
+          addDevice({ ...device, status: 'connected' })
         }
         addActivity({
           id: crypto.randomUUID(),
-          type: 'success',
+          level: 'info',
+          category: 'device',
           message: `Connected to ${device.name}`,
           timestamp: new Date().toISOString(),
           deviceId: device.id,
           deviceName: device.name,
-          action: 'connect',
         })
       } else {
         addDevice({ ...device, status: 'connected' })
         addActivity({
           id: crypto.randomUUID(),
-          type: 'success',
+          level: 'info',
+          category: 'device',
           message: `Connected to ${device.name} (local)`,
           timestamp: new Date().toISOString(),
           deviceId: device.id,
           deviceName: device.name,
-          action: 'connect',
         })
       }
     } catch {
       addDevice({ ...device, status: 'connected' })
       addActivity({
         id: crypto.randomUUID(),
-        type: 'info',
+        level: 'warning',
+        category: 'device',
         message: `Added ${device.name} locally (API unavailable)`,
         timestamp: new Date().toISOString(),
         deviceId: device.id,
         deviceName: device.name,
-        action: 'connect',
       })
+    } finally {
+      setConnectingId(null)
     }
   }
 
   return (
     <Dialog open={showDiscoverModal} onOpenChange={setShowDiscoverModal}>
-      <DialogContent className="bg-slate-900 border-slate-700/50 text-white max-w-lg">
+      <DialogContent className="bg-[#0a0f1e] border-slate-700/50 text-white max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-white">Discovered Devices</DialogTitle>
+          <DialogTitle className="text-white flex items-center gap-2">
+            {isDiscovering ? (
+              <Loader2 className="w-4 h-4 text-emerald-400 animate-spin" />
+            ) : (
+              <Radar className="w-4 h-4 text-emerald-400" />
+            )}
+            Discovered Devices
+          </DialogTitle>
           <DialogDescription className="text-slate-400">
-            {discoverResults.length > 0
-              ? `Found ${discoverResults.length} device(s) on your network`
-              : 'No new devices found. Try scanning again.'}
+            {isDiscovering
+              ? 'Scanning network for devices...'
+              : discoverResults.length > 0
+                ? `Found ${discoverResults.length} device(s) on your network`
+                : 'No new devices found. Try scanning again.'}
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-80">
-          <div className="space-y-2 py-2">
-            {discoverResults.length === 0 && (
-              <div className="flex flex-col items-center py-6 text-slate-500">
-                <Cpu className="w-8 h-8 mb-2" />
-                <p className="text-sm">No devices discovered</p>
+        {isDiscovering && (
+          <div className="flex flex-col items-center py-8">
+            <div className="relative">
+              <div className="flex items-center justify-center w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-500/25">
+                <Radar className="w-8 h-8 text-emerald-400 animate-spin" />
               </div>
-            )}
-            {discoverResults.map((device) => {
-              const deviceColor = device.color || '#10B981'
-              return (
-                <div
-                  key={device.id}
-                  className="flex items-center gap-3 p-3 bg-slate-800/50 border border-slate-700/30 rounded-lg"
-                >
+              <div className="absolute inset-0 rounded-full border border-emerald-400/30 scan-ring" />
+            </div>
+            <p className="text-sm text-slate-400 mt-4">Scanning for devices...</p>
+          </div>
+        )}
+
+        {!isDiscovering && (
+          <ScrollArea className="max-h-80">
+            <div className="space-y-2 py-2">
+              {discoverResults.length === 0 && (
+                <div className="flex flex-col items-center py-6 text-slate-500">
+                  <Radar className="w-8 h-8 mb-2 text-slate-600" />
+                  <p className="text-sm">No devices discovered</p>
+                  <p className="text-xs text-slate-600 mt-1">Click &quot;Discover&quot; in the header to scan</p>
+                </div>
+              )}
+              {discoverResults.map((device) => {
+                const config = DEVICE_CONFIG[device.type] || { icon: 'Zap', color: '#64748b', label: device.type }
+                const statusConfig = STATUS_CONFIG[device.status] || STATUS_CONFIG.disconnected
+                const isConnected = device.status === 'connected' || device.status === 'busy'
+                const deviceColor = config.color
+
+                return (
                   <div
-                    className="flex items-center justify-center w-9 h-9 rounded-lg"
-                    style={{ backgroundColor: `${deviceColor}33`, color: deviceColor }}
+                    key={device.id}
+                    className="flex items-center gap-3 p-3 bg-slate-800/30 border border-slate-700/30 rounded-lg"
                   >
-                    {getDeviceIcon(device)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-sm font-medium text-white truncate">{device.name}</h4>
-                    <p className="text-xs text-slate-500">{device.brand}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] border-slate-600/50 text-slate-400 gap-1 px-1.5 py-0"
+                    <div
+                      className="flex items-center justify-center w-9 h-9 rounded-lg"
+                      style={{ backgroundColor: `${deviceColor}22`, color: deviceColor }}
+                    >
+                      {getDeviceIcon(device.type)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4 className="text-sm font-medium text-white truncate">{device.name}</h4>
+                      <div className="flex items-center gap-2 mt-1">
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] border-current/30 px-1.5 py-0 h-4"
+                          style={{ color: deviceColor, borderColor: `${deviceColor}40`, backgroundColor: `${deviceColor}15` }}
+                        >
+                          {config.label}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] border-slate-600/50 text-slate-400 gap-1 px-1.5 py-0 h-4"
+                        >
+                          {CONNECTION_ICON_MAP[device.connection] || <Wifi className="w-3 h-3" />}
+                          {device.connection}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] border-slate-600/50 text-slate-400 px-1.5 py-0 h-4"
+                        >
+                          {device.protocol}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className={`w-2 h-2 rounded-full ${statusConfig.dotClass}`} />
+                      <Button
+                        size="sm"
+                        onClick={() => handleConnect(device)}
+                        disabled={isConnected || connectingId === device.id}
+                        className={`gap-1.5 text-xs ${
+                          isConnected
+                            ? 'bg-slate-700 text-slate-400'
+                            : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        }`}
                       >
-                        {connectionIconMap[device.connectionType]}
-                        {device.connectionType}
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] border-slate-600/50 text-slate-400 px-1.5 py-0"
-                      >
-                        {device._apiType || device.type}
-                      </Badge>
+                        {connectingId === device.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        {isConnected ? 'Added' : 'Connect'}
+                      </Button>
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    onClick={() => handleConnect(device)}
-                    className="bg-emerald-600 hover:bg-emerald-500 text-white gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Connect
-                  </Button>
-                </div>
-              )
-            })}
-          </div>
-        </ScrollArea>
+                )
+              })}
+            </div>
+          </ScrollArea>
+        )}
       </DialogContent>
     </Dialog>
   )
